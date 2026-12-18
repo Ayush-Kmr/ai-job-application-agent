@@ -1,0 +1,30 @@
+# --- Personal data: NEVER commit (this repo is public) ---
+private/*
+!private/README.md
+!private/profile.example.json
+out/
+*.pdf
+*.png
+*.tex
+!tests/fixtures/*.tex
+.env
+.env.*
+token*.json
+client_secret*.json
+credentials*.json
+*.b64
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# --- OS / editors ---
+.DS_Store
+.idea/
+.vscode/

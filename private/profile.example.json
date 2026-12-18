@@ -1,0 +1,47 @@
+{
+  "first_name": "Jane",
+  "last_name": "Doe",
+  "preferred_name": "",
+  "email": "jane.doe@example.com",
+  "phone": "+91 90000 00000",
+  "location": "Bengaluru, Karnataka, India",
+  "linkedin": "https://www.linkedin.com/in/example",
+  "github": "",
+  "portfolio": "",
+
+  "headline": "Platform Developer with Java, Python and test automation experience",
+  "current_company": "Example Corp",
+  "designation": "Platform Developer",
+  "years_experience": "1.5",
+  "education": "B.Tech, Example University, 2024",
+  "university": "Example University",
+  "degree": "B.Tech",
+  "graduation_year": "2024",
+
+  "notice_period_text": "30 days",
+  "current_ctc_text": "4.5 LPA",
+  "expected_ctc_text": "9 LPA",
+  "notice_days": 30,
+  "expected_ctc_lpa": 9,
+  "preferred_locations": ["Bengaluru", "Hyderabad", "Pune", "Chennai", "Remote (India)"],
+  "willing_to_relocate": true,
+  "needs_sponsorship_abroad": true,
+  "authorized_abroad": false,
+
+  "verified_skills": ["Java", "Python", "SQL", "Selenium", "REST Assured", "Postman", "Jenkins", "SAP ABAP", "OpenAI"],
+  "unverified_skills": ["Docker", "Kubernetes", "RAG", "LangChain", "TestNG", "JUnit", "Playwright", "AWS"],
+  "experience_bank": [
+    "Example Corp (Jul 2025 - present), Platform Developer: <verified bullet>",
+    "Example Startup (2024), Intern: <verified bullet>"
+  ],
+
+  "source_answer": "Job board",
+  "auto_accept_privacy_consent": false,
+  "answers": [
+    {"match": "are you (currently )?(an? )?(employee|working)", "answer": "Yes"},
+    {"match": "willing to work (from|in) (the )?office|hybrid", "answer": "Yes"}
+  ],
+
+  "tracker_title": "AI Job Application Tracker",
+  "drive_folder": "AI Job Applications"
+}

@@ -1,0 +1,28 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: wtfjoke/setup-tectonic@v3
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/Tectonic
+          key: tectonic-${{ runner.os }}-v1
+      - run: uv sync --frozen
+      - run: uv run playwright install --with-deps chromium
+      - name: Tests (incl. browser form filling, LaTeX compile and the no-personal-data scan)
+        run: uv run pytest -q -rs

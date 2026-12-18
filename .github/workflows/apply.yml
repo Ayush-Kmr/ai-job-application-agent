@@ -1,0 +1,65 @@
+name: apply
+
+on:
+  schedule:
+    # 07:00, 15:00 and 23:00 IST: one hour after JobRadar India publishes its fresh snapshot
+    - cron: "30 1,9,17 * * *"
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Handle at most N jobs (blank = normal caps)"
+        required: false
+        default: ""
+      force_dry_run:
+        description: "Force a dry run even if the repo variable DRY_RUN is false"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write # keepalive: scheduled workflows of public repos stop after 60 days without activity
+
+concurrency:
+  group: apply
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: wtfjoke/setup-tectonic@v3
+      - name: Cache TeX bundle
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/Tectonic
+          key: tectonic-${{ runner.os }}-v1
+      - run: uv sync --frozen
+      - name: Install Chromium
+        run: uv run playwright install --with-deps chromium
+      - name: Run agent
+        env:
+          CI: "true"
+          LOG_DETAILS: "false" # public run logs: counts only, never job titles or personal data
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          PROFILE_JSON_B64: ${{ secrets.PROFILE_JSON_B64 }}
+          RESUME_TEX_B64: ${{ secrets.RESUME_TEX_B64 }}
+          GOOGLE_OAUTH_JSON: ${{ secrets.GOOGLE_OAUTH_JSON }}
+          CANDIDATE_KEY: ${{ vars.CANDIDATE_KEY }}
+          DRY_RUN: ${{ inputs.force_dry_run && 'true' || vars.DRY_RUN || 'true' }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          MIN_SCORE: ${{ vars.MIN_SCORE }}
+          MAX_APPLY_PER_DAY: ${{ vars.MAX_APPLY_PER_DAY }}
+          MAX_APPLY_PER_RUN: ${{ vars.MAX_APPLY_PER_RUN }}
+          MAX_SCREEN_PER_RUN: ${{ vars.MAX_SCREEN_PER_RUN }}
+          LIMIT: ${{ inputs.limit }}
+        run: uv run python -m agent.run ${LIMIT:+--limit "$LIMIT"}
+      - name: Keep the schedule alive
+        if: always() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/apply.yml/enable"
