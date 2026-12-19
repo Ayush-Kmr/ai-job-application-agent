@@ -38,8 +38,9 @@ sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (
 - [ ] Optional, only for GitHub runs: `OPENAI_API_KEY` and `GOOGLE_OAUTH_JSON`; without them those runs do nothing
 - [x] Daily at 09:30 on the Mac: launchd agent `com.ayushkumar.job-agent` runs `scripts/run_daily.sh`, log in
   `~/Library/Logs/job-agent.log`. Stop it: `launchctl bootout gui/$(id -u)/com.ayushkumar.job-agent`
-- [ ] JobRadar section "Customized resumes" (`agent/serve.py`, port 8799, launchd agent
-  `com.ayushkumar.job-agent-helper`): built and tested; goes live once the owner OKs both PRs and the helper is loaded
+- [x] JobRadar section "Customized resumes" is live (`agent/serve.py`, port 8799, launchd agent
+  `com.ayushkumar.job-agent-helper`, log `~/Library/Logs/job-agent-helper.log`)
+- [ ] Some Himalayas descriptions can't be read: those jobs get the base resume and no score
 - [ ] Owner reviews the first resumes
 
 ## Session log
@@ -53,3 +54,4 @@ sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (
 - 2026-12-19 (evening): owner asked to use ChatGPT instead of an API key: added the Codex provider.
 - 2026-12-19 (night): owner merged the ChatGPT option and asked for a daily run; scheduled on the Mac.
 - 2026-12-19 (night): added the local helper so the owner can start runs and see results from the JobRadar page; run lock.
+- 2026-12-20: owner approved; PR #4 merged, helper on, a real run started from the live JobRadar page worked.
