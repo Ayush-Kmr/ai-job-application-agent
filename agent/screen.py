@@ -15,8 +15,8 @@ location 5, education 5.
 
 Decision rules:
 - "REJECT": a hard requirement fails (asks 3+ years mandatory, senior/lead/manager role, manual-testing-only,
-  non-technical, internship/contract/unpaid, application fee, location outside the candidate's preferences and not
-  remote-friendly for India, needs a skill marked unverified/absent as MANDATORY), or score < 65.
+  non-technical, internship/contract/unpaid, application fee, location outside the candidate's preferences, or
+  only in excluded_locations, and not remote-friendly for India, needs a skill marked unverified/absent as MANDATORY), or score < 65.
 - "MANUAL_REVIEW": score 65-74, or a mandatory requirement cannot be judged from the text.
 - "APPLY": score >= 75 and no hard requirement fails.
 
@@ -34,7 +34,7 @@ class Screening:
 
 
 def profile_facts(profile: dict) -> str:
-    keys = ("headline", "current_company", "designation", "years_experience", "education", "preferred_locations",
+    keys = ("headline", "current_company", "designation", "years_experience", "education", "preferred_locations", "excluded_locations",
             "verified_skills", "unverified_skills", "experience_bank")
     return "\n".join(f"{k}: {profile[k]}" for k in keys if profile.get(k) not in (None, "", []))
 

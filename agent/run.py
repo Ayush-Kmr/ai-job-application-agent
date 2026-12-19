@@ -52,6 +52,12 @@ def _resume_columns(t: TailorResult, tracker: Tracker) -> dict:
     return cols
 
 
+def _status(t: TailorResult, target: int) -> str:
+    if not t.after:
+        return "Not scored"
+    return "To apply" if t.after.percent >= target else f"Below {target}%"
+
+
 def run(settings: Settings, limit: int | None = None) -> Counter:
     stats: Counter = Counter()
     log = print if settings.log_details else (lambda msg: None)
@@ -67,6 +73,7 @@ def run(settings: Settings, limit: int | None = None) -> Counter:
         seen_ids, seen_urls = tracker.seen()
         jobs = select_jobs(snapshot, candidate_key=settings.candidate_key, min_score=settings.min_score,
                            max_age_hours=settings.max_age_hours, regions=settings.regions, seen_ids=seen_ids,
+                           excluded_locations=profile.get("excluded_locations") or (),
                            seen_urls={normalize_url(u) for u in seen_urls})
         stats["snapshot_jobs"] = len(snapshot)
         stats["fresh_relevant"] = len(jobs)
@@ -86,9 +93,10 @@ def run(settings: Settings, limit: int | None = None) -> Counter:
                            target=settings.target_compatibility, max_pages=settings.max_resume_pages)
                 notes = t.notes if s.decision == "APPLY" else f"Check first: {s.reason} | {t.notes}"
                 tracker.record("To_Apply", _row(
-                    job, Status="To apply", Notes=notes, **_resume_columns(t, tracker),
+                    job, Status=_status(t, settings.target_compatibility), Notes=notes, **_resume_columns(t, tracker),
                     Recruiter_Email=recruiter_email(job, profile, template, llm) if job.jd else ""))
                 stats["added_to_sheet"] += 1
+                stats["at_target"] += bool(t.after and t.after.percent >= settings.target_compatibility)
                 stats["resume_base" if t.used_fallback else "resume_customized"] += 1
             except SetupIncomplete:
                 raise

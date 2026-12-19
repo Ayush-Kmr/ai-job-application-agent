@@ -13,11 +13,13 @@ OpenAI says not to use the ChatGPT sign-in for public repositories' CI, so it is
 
 1. **Discover** – takes the fresh jobs (≤ 72 h old, fit score ≥ 75) that
    [JobRadar India](https://ayush-kmr.github.io/jobradar-india-site/) already pulled from ~1,400 public company job
-   boards and scored for the candidate. Jobs already in the sheet (same ID or same link) are skipped.
+   boards and scored for the candidate. Jobs already in the sheet (same ID or same link) and jobs
+   only in the profile's `excluded_locations` are skipped.
 2. **Screen** – the AI reads the real job description against the candidate's *verified* profile. Clear
    mismatches (senior roles, 3+ years mandatory, non-tech, unverified must-have skills...) go to the `Rejected` tab.
-3. **Customize and score** – the resume is scored against the job description, rewritten (summary, skills, 7-12 points
-   per job) and scored again, up to three rounds, aiming for 95%. The best honest version is kept, whatever it scores.
+3. **Customize and score** – the job's requirements are listed once; the original and the rewritten resume are marked
+   against that same list, up to three rounds, aiming for 90%. The best honest version is kept, and its row says
+   `To apply` (90% or more), `Below 90%` or `Not scored`. The page is then laid out so it is completely filled.
 4. **List** – one row per job in the `To_Apply` tab.
 
 ## The sheet
@@ -31,7 +33,8 @@ remembers which jobs it has handled. Scores are AI estimates, not the company's 
 - Missing keywords are added only if the verified profile proves them; the rest are listed as not claimed.
 - A version is rejected if it changes the template's look or contact lines, adds a number, skill or claim that isn't
   verified, adds file/shell commands, or runs over one page. If every version fails, the approved resume is used.
-- Scoring is a separate AI call that is not told the target. A missing mandatory requirement caps the score at 90%.
+- Scoring is a separate AI call that is not told the target. The percentage is
+  computed in code from matches proven by a quote; a missing mandatory requirement caps it at 89%.
 
 ## Privacy: this repository is public
 * No personal data is committed. The profile and resume live in **encrypted Actions secrets**; locally in `private/`
@@ -98,7 +101,7 @@ The first run creates the folder **AI Job Applications** (with `Resumes/`) and t
 
 ### 4. Repo variables
 `CANDIDATE_KEY` (the candidate's key in the JobRadar snapshot, already set). Optional: `OPENAI_MODEL` (default
-`gpt-5-mini`), `MIN_SCORE` (75), `MAX_SCREEN_PER_RUN` (15, caps AI cost), `TARGET_COMPATIBILITY` (95),
+`gpt-5-mini`), `MIN_SCORE` (75), `MAX_SCREEN_PER_RUN` (15, caps AI cost), `TARGET_COMPATIBILITY` (90),
 `MAX_RESUME_PAGES` (1).
 
 ### 5. First run

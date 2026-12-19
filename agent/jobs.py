@@ -90,6 +90,12 @@ def fetch_snapshot(url: str, client: httpx.Client) -> list[dict]:
     return data
 
 
+def only_in(locations: list[str], excluded: list[str] | tuple[str, ...]) -> bool:
+    """True when every place the job offers is excluded; a job also open elsewhere or remotely stays."""
+    words = re.compile("|".join(rf"\b{re.escape(e)}\b" for e in excluded), re.I) if excluded else None
+    return bool(words and locations) and all(words.search(place) for place in locations)
+
+
 def select_jobs(
     snapshot: list[dict],
     *,
@@ -99,6 +105,7 @@ def select_jobs(
     regions: tuple[str, ...],
     seen_ids: set[str],
     seen_urls: set[str] = frozenset(),
+    excluded_locations: list[str] | tuple[str, ...] = (),
     now: datetime | None = None,
 ) -> list[Job]:
     """Fresh jobs the candidate fits, best first: SAP matches (her first choice), then score, then newest."""
@@ -110,6 +117,8 @@ def select_jobs(
         if not fit or raw.get("status", "active") != "active":
             continue
         if int(fit.get("score", 0)) < min_score or raw.get("region") not in regions:
+            continue
+        if only_in(raw.get("locations") or [], excluded_locations):
             continue
         posted = _parse_time(raw.get("posted_at"))
         if posted is None or posted < cutoff:  # undated jobs are skipped: their age can't be checked
