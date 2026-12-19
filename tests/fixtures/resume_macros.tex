@@ -1,0 +1,128 @@
+%-------------------------
+% Resume in LaTeX
+% Jane Doe
+%-------------------------
+
+\documentclass[letterpaper,10pt]{article}
+
+\usepackage{latexsym}
+\usepackage[letterpaper,top=0.35in,bottom=0.06in,left=0.36in,right=0.36in]{geometry}
+\usepackage{titlesec}
+\usepackage{marvosym}
+\usepackage[usenames,dvipsnames]{color}
+\usepackage{enumitem}
+\usepackage[pdftex,hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+%----------ATS-FRIENDLY PDF METADATA----------
+
+\hypersetup{
+    pdftitle={Jane Doe - Resume},
+    pdfauthor={Jane Doe},
+    pdfsubject={Resume}
+}
+
+\input{glyphtounicode}
+\pdfgentounicode=1
+
+%----------PAGE FORMATTING----------
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot{}
+
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\setlength{\headheight}{0pt}
+\setlength{\headsep}{0pt}
+\setlength{\tabcolsep}{0in}
+
+\setlist[itemize]{
+    itemsep=0pt,
+    topsep=0pt,
+    parsep=0pt,
+    partopsep=0pt
+}
+
+\urlstyle{same}
+\raggedbottom
+\raggedright
+
+%----------SECTION FORMATTING----------
+
+\titleformat{\section}
+{\vspace{-12pt}\scshape\raggedright\large}
+{}{0em}{}
+[\color{black}\titlerule\vspace{-8pt}]
+
+%----------CUSTOM COMMANDS----------
+
+\newcommand{\bulletfont}{
+    \fontsize{9.1}{10.3}\selectfont
+}
+
+\newcommand{\resumeItem}[1]{
+    \item\bulletfont{#1}
+}
+
+\newcommand{\resumeSubheading}[4]{
+    \vspace{0pt}\item
+    \begin{tabular*}{0.95\textwidth}
+    {l@{\extracolsep{\fill}}r}
+        \textbf{#1} & #2 \\
+        \textit{\small #3} &
+        \textit{\small #4} \\
+    \end{tabular*}\vspace{0pt}
+}
+
+\newcommand{\resumeSubItem}[2]{
+    \item\bulletfont{\textbf{#1}: #2}
+}
+
+\renewcommand{\labelitemi}{$\bullet$}
+\renewcommand{\labelitemii}{$\circ$}
+
+\newcommand{\resumeSubHeadingListStart}{
+    \begin{itemize}[leftmargin=*]
+}
+
+\newcommand{\resumeSubHeadingListEnd}{
+    \end{itemize}
+}
+
+\newcommand{\resumeItemListStart}{
+    \begin{itemize}
+}
+
+\newcommand{\resumeItemListEnd}{
+    \end{itemize}\vspace{0pt}
+}
+
+%===========================================
+% RESUME START
+%===========================================
+
+\begin{document}
+\vspace*{0.07in}
+\begin{tabular*}{\textwidth}{l@{\extracolsep{\fill}}r}
+\textbf{\href{https://www.linkedin.com/in/example}{\Large Jane Doe}} &
+Email: \href{mailto:jane.doe@example.com}{jane.doe@example.com} \\
+\href{https://www.linkedin.com/in/example}{linkedin.com/in/example} & Mobile: +91 90000 00000 \\
+\end{tabular*}
+\section{Professional Summary}
+{\bulletfont Platform Developer with Java, Python and SQL experience.}
+\section{Experience}
+\resumeSubHeadingListStart
+\resumeSubheading{Example Corp}{Jul 2025 -- Present}{Platform Developer -- Java, SQL}{Bengaluru, India}
+\resumeItemListStart
+\resumeItem{Automated regression tests, reducing effort by \textbf{40\%}.}
+\resumeItem{Wrote SQL checks for reporting tables.}
+\resumeItemListEnd
+\resumeSubHeadingListEnd
+\section{Technical Skills}
+\resumeSubHeadingListStart
+\resumeSubItem{Programming}{Python, Java, SQL}
+\resumeSubItem{Tools \& Practices}{Git, Jenkins}
+\resumeSubHeadingListEnd
+\end{document}

@@ -35,7 +35,7 @@ class Screening:
 
 def profile_facts(profile: dict) -> str:
     keys = ("headline", "current_company", "designation", "years_experience", "education", "preferred_locations",
-            "verified_skills", "unverified_skills", "experience_bank", "notice_days", "expected_ctc_lpa")
+            "verified_skills", "unverified_skills", "experience_bank")
     return "\n".join(f"{k}: {profile[k]}" for k in keys if profile.get(k) not in (None, "", []))
 
 
@@ -56,7 +56,7 @@ def screen(job: Job, profile: dict, llm: LLM) -> Screening:
     if decision == "APPLY" and score < 75:
         decision = "MANUAL_REVIEW"
     if not job.jd and decision == "APPLY":
-        decision = "MANUAL_REVIEW"  # never auto-apply without reading the description
+        decision = "MANUAL_REVIEW"  # nobody has read the description yet
     return Screening(
         decision=decision,
         score=score,

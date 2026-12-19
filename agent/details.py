@@ -1,4 +1,4 @@
-"""Full job description (and form questions where the ATS publishes them) from the ATS's public API.
+"""Full job description from the ATS's public API.
 
 Only official public job-board APIs are called; for other listings the public job page text is used.
 """
@@ -35,25 +35,9 @@ def _greenhouse(job: Job, client: httpx.Client) -> None:
         return
     board, jid = m.groups()
     for host in ("boards-api.greenhouse.io", "boards-api.eu.greenhouse.io"):
-        resp = client.get(f"https://{host}/v1/boards/{board}/jobs/{jid}", params={"questions": "true"})
+        resp = client.get(f"https://{host}/v1/boards/{board}/jobs/{jid}")
         if resp.status_code == 200:
-            data = resp.json()
-            job.jd = html_to_text(data.get("content", ""))
-            job.questions = [
-                {
-                    "label": q.get("label", ""),
-                    "required": bool(q.get("required")),
-                    "fields": [
-                        {
-                            "name": f.get("name"),
-                            "type": f.get("type"),
-                            "options": [v.get("label", "") for v in (f.get("values") or [])],
-                        }
-                        for f in q.get("fields") or []
-                    ],
-                }
-                for q in data.get("questions") or []
-            ]
+            job.jd = html_to_text(resp.json().get("content", ""))
             return
 
 
@@ -120,7 +104,7 @@ _FETCHERS = {"greenhouse": _greenhouse, "lever": _lever, "ashby": _ashby, "smart
 
 
 def fetch_details(job: Job, client: httpx.Client) -> None:
-    """Fill job.jd (and job.questions for Greenhouse). Network errors leave the description empty."""
+    """Fill job.jd. Network errors leave the description empty."""
     try:
         _FETCHERS.get(job.ats, _page_text)(job, client)
         if not job.jd and job.ats in _FETCHERS:

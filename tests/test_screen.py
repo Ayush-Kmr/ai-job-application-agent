@@ -9,7 +9,7 @@ def test_apply_below_75_downgraded(profile):
     assert s.decision == "MANUAL_REVIEW"
 
 
-def test_no_description_never_auto_applies(profile):
+def test_no_description_is_never_a_clear_apply(profile):
     s = screen(job(jd=""), profile, FakeLLM({"decision": "APPLY", "score": 90}))
     assert s.decision == "MANUAL_REVIEW"
 

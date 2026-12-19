@@ -24,15 +24,16 @@ Assess:
 - skills: how well the resume's skills match the job requirements.
 - qualifications: how the resume's qualifications align with the job's qualifications.
 - experience: how the resume's experience fits the job's responsibilities and requirements.
-- strengths: where the resume meets or exceeds the requirements.
-- gaps: where it falls short.
+- keyword_alignment: the percentage (0-100) of the job description's important keywords the resume contains.
+- strengths: where the resume meets or exceeds the requirements; reasons a recruiter may shortlist the candidate.
+- gaps: where it falls short; reasons a recruiter may reject the candidate.
 - missing_keywords: important skills, tools, methods and domain terms of the job description that the resume does not
   mention. Skip company names, perks and generic filler. "required" is true only if the job says it is mandatory.
   "evidence" is a short EXACT quote from <facts> proving the candidate really has it, or "" if nothing there does.
 - unsupported_claims: statements in the resume that <facts> does not support (skills, duties, projects, results).
   Rewording a supported fact is fine; a new responsibility, tool, scope or outcome is not.
 
-Return JSON: {"compatibility": 0-100, "skills": {"score": 0-100, "assessment": "..."},
+Return JSON: {"compatibility": 0-100, "keyword_alignment": 0-100, "skills": {"score": 0-100, "assessment": "..."},
 "qualifications": {"score": 0-100, "assessment": "..."}, "experience": {"score": 0-100, "assessment": "..."},
 "strengths": ["..."], "gaps": ["..."],
 "missing_keywords": [{"keyword": "...", "required": true, "evidence": "..."}], "unsupported_claims": ["..."]}"""
@@ -47,10 +48,21 @@ class Compatibility:
     addable: list[str] = field(default_factory=list)  # missing, but backed by a quote from the candidate's facts
     not_claimed: list[str] = field(default_factory=list)  # missing and not backed: never put on the resume
     unsupported_claims: list[str] = field(default_factory=list)
+    keyword_alignment: int = 0
 
     @property
     def rating(self) -> str:
         return "High" if self.percent >= 80 else "Moderate" if self.percent >= 60 else "Low"
+
+    @property
+    def shortlisting(self) -> str:
+        """An estimate read off the score, not a selection probability."""
+        return ("Very High" if self.percent >= 95 else "High" if self.percent >= 85
+                else "Moderate" if self.percent >= 65 else "Low")
+
+    @property
+    def recommendation(self) -> str:
+        return "Strongly Apply" if self.percent >= 85 else "Apply" if self.percent >= 65 else "Lower Priority"
 
 
 def _squash(text: str) -> str:
@@ -100,22 +112,24 @@ def evaluate(job: Job, resume_tex: str, facts: str, llm: LLM, may_claim=lambda k
         c = out.get(name) if isinstance(out.get(name), dict) else {}
         categories[name] = (_percent(c.get("score")), str(c.get("assessment") or "")[:600])
     return Compatibility(percent, categories, _strings(out.get("strengths")), _strings(out.get("gaps")), addable,
-                         not_claimed, _strings(out.get("unsupported_claims")))
+                         not_claimed, _strings(out.get("unsupported_claims")), _percent(out.get("keyword_alignment")))
 
 
-def report(job: Job, before: Compatibility, after: Compatibility, target: int, notes: str) -> str:
-    """The assessment as Markdown, stored next to the resume in Drive."""
+def report(job: Job, before: Compatibility, after: Compatibility, notes: str) -> str:
+    """The post-customization shortlisting assessment as Markdown, stored next to the resume in Drive."""
     def bullets(items: list[str]) -> list[str]:
         return [f"- {i}" for i in items] or ["- none"]
 
-    verdict = "PASSED" if after.percent >= target and not after.unsupported_claims else "BELOW TARGET"
-    lines = [f"# Resume compatibility: {job.title} at {job.company}", "",
-             f"- Before tailoring: {before.percent}% ({before.rating})",
-             f"- After tailoring: {after.percent}% ({after.rating})",
-             f"- Target: {target}% ({verdict})", f"- Notes: {notes}", "", "## Assessment"]
+    lines = [f"# {job.title} at {job.company}", "", f"Job link: {job.apply_url}", "",
+             f"- Original resume compatibility: {before.percent}% ({before.rating})",
+             f"- Customized resume compatibility: {after.percent}% ({after.rating})",
+             f"- Compatibility improvement: {after.percent - before.percent:+d} points",
+             f"- ATS keyword alignment: {after.keyword_alignment}%",
+             f"- Shortlisting potential: {after.shortlisting}",
+             f"- Recommendation: {after.recommendation}", f"- Notes: {notes}", "", "## Assessment"]
     lines += [f"- {name.title()}: {score}%. {text}" for name, (score, text) in after.categories.items()]
-    lines += ["", "## Strengths", *bullets(after.strengths), "", "## Gaps", *bullets(after.gaps), "",
-              "## Keywords not claimed (no proof in the verified profile)", *bullets(after.not_claimed)]
-    if after.unsupported_claims:
-        lines += ["", "## Claims to check", *bullets(after.unsupported_claims)]
+    lines += ["", "## Key shortlisting strengths", *bullets(after.strengths),
+              "", "## Remaining rejection risks", *bullets(after.gaps), "",
+              "## Keywords not claimed (no proof in the verified profile)", *bullets(after.not_claimed), "",
+              "These are AI estimates, not scores from the company's ATS."]
     return "\n".join(lines) + "\n"

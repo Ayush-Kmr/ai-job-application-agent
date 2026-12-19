@@ -1,4 +1,4 @@
-name: apply
+name: find jobs
 
 on:
   schedule:
@@ -10,8 +10,8 @@ on:
         description: "Handle at most N jobs (blank = normal caps)"
         required: false
         default: ""
-      force_dry_run:
-        description: "Force a dry run even if the repo variable DRY_RUN is false"
+      check_only:
+        description: "Only check the stored profile and resume (no AI, no Google)"
         type: boolean
         default: false
 
@@ -20,7 +20,7 @@ permissions:
   actions: write # keepalive: scheduled workflows of public repos stop after 60 days without activity
 
 concurrency:
-  group: apply
+  group: find-jobs
   cancel-in-progress: false
 
 jobs:
@@ -39,9 +39,7 @@ jobs:
           path: ~/.cache/Tectonic
           key: tectonic-${{ runner.os }}-v1
       - run: uv sync --frozen
-      - name: Install Chromium
-        run: uv run playwright install --with-deps chromium
-      - name: Run agent
+      - name: Find jobs and fill the sheet
         env:
           CI: "true"
           LOG_DETAILS: "false" # public run logs: counts only, never job titles or personal data
@@ -50,16 +48,16 @@ jobs:
           RESUME_TEX_B64: ${{ secrets.RESUME_TEX_B64 }}
           GOOGLE_OAUTH_JSON: ${{ secrets.GOOGLE_OAUTH_JSON }}
           CANDIDATE_KEY: ${{ vars.CANDIDATE_KEY }}
-          DRY_RUN: ${{ inputs.force_dry_run && 'true' || vars.DRY_RUN || 'true' }}
           OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           MIN_SCORE: ${{ vars.MIN_SCORE }}
-          MAX_APPLY_PER_DAY: ${{ vars.MAX_APPLY_PER_DAY }}
-          MAX_APPLY_PER_RUN: ${{ vars.MAX_APPLY_PER_RUN }}
           MAX_SCREEN_PER_RUN: ${{ vars.MAX_SCREEN_PER_RUN }}
-          MIN_COMPATIBILITY: ${{ vars.MIN_COMPATIBILITY }}
+          TARGET_COMPATIBILITY: ${{ vars.TARGET_COMPATIBILITY }}
           MAX_RESUME_PAGES: ${{ vars.MAX_RESUME_PAGES }}
           LIMIT: ${{ inputs.limit }}
-        run: uv run python -m agent.run ${LIMIT:+--limit "$LIMIT"}
+          CHECK_ONLY: ${{ inputs.check_only }}
+        run: |
+          if [ "$CHECK_ONLY" = "true" ]; then uv run python -m agent.check
+          else uv run python -m agent.run ${LIMIT:+--limit "$LIMIT"}; fi
       - name: Keep the schedule alive
         if: always() && github.event_name == 'schedule'
         env:

@@ -41,12 +41,9 @@ class Settings:
     min_score: int
     max_age_hours: int
     max_screen_per_run: int  # AI screening calls per run (cost cap)
-    max_apply_per_run: int  # form fills (dry run or real) per run
-    max_apply_per_day: int  # real submissions per IST day
-    min_compatibility: int  # a resume scoring below this is never submitted automatically
+    target_compatibility: int  # rewriting stops once a resume honestly scores this
     max_resume_pages: int
     regions: tuple[str, ...]
-    dry_run: bool
     openai_model: str
     tracker: str  # "sheets" or "local"
     out_dir: Path
@@ -60,12 +57,9 @@ def load_settings() -> Settings:
         min_score=_int("MIN_SCORE", 75),
         max_age_hours=_int("MAX_AGE_HOURS", 72),
         max_screen_per_run=_int("MAX_SCREEN_PER_RUN", 15),
-        max_apply_per_run=_int("MAX_APPLY_PER_RUN", 5),
-        max_apply_per_day=_int("MAX_APPLY_PER_DAY", 20),
-        min_compatibility=_int("MIN_COMPATIBILITY", 95),
-        max_resume_pages=_int("MAX_RESUME_PAGES", 2),
+        target_compatibility=_int("TARGET_COMPATIBILITY", 95),
+        max_resume_pages=_int("MAX_RESUME_PAGES", 1),
         regions=tuple(r.strip() for r in os.environ.get("REGIONS", "india,remote_global").split(",") if r.strip()),
-        dry_run=_bool("DRY_RUN", True),
         openai_model=os.environ.get("OPENAI_MODEL", "gpt-5-mini"),
         tracker=os.environ.get("TRACKER", "sheets" if os.environ.get("GOOGLE_OAUTH_JSON") else "local"),
         out_dir=Path(os.environ.get("OUT_DIR", str(ROOT / "out"))),

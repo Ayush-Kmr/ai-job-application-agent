@@ -7,14 +7,11 @@ This module only narrows that list to what is worth an application right now.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
-
-# ATS forms that can be filled without creating an account. Everything else goes to the manual sheet.
-AUTO_ATS = {"greenhouse", "lever", "ashby"}
 
 _SOURCE_TO_ATS = {
     "greenhouse": "greenhouse",
@@ -51,11 +48,6 @@ class Job:
     gaps: list[str]
     source: str
     jd: str = ""  # plain-text job description, filled by details.fetch_details
-    questions: list[dict] = field(default_factory=list)  # ATS form questions when the ATS API exposes them
-
-    @property
-    def auto_apply_supported(self) -> bool:
-        return self.ats in AUTO_ATS
 
     @property
     def location(self) -> str:
@@ -69,7 +61,7 @@ def detect_ats(source: str, apply_url: str) -> str:
         if host.endswith(needle):
             return ats
     if "gh_jid=" in apply_url:
-        return "greenhouse_custom"  # Greenhouse form embedded on a company site: layout varies, keep it manual
+        return "greenhouse_custom"  # Greenhouse job embedded on a company site
     return _SOURCE_TO_ATS.get(source.lower().replace(" ", ""), "other")
 
 

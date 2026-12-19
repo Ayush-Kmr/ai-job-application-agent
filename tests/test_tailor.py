@@ -5,9 +5,10 @@ from pathlib import Path
 import pytest
 
 from agent.jobs import Job
-from agent.tailor import CompileError, compile_tex, experience_points, tailor, validate
+from agent.tailor import (CompileError, compile_tex, experience_points, for_tectonic, recruiter_email, tailor,
+                          validate)
 
-from .conftest import FakeLLM
+from .conftest import FIXTURES, FakeLLM
 
 
 def job(**kw) -> Job:
@@ -43,7 +44,7 @@ def test_guards(template, profile, mutate, expected):
 
 
 def scored(percent: int, missing=(), claims=()) -> dict:
-    return {"compatibility": percent, "skills": {"score": percent, "assessment": "ok"}, "strengths": ["Java"],
+    return {"compatibility": percent, "keyword_alignment": 88, "skills": {"score": percent, "assessment": "ok"}, "strengths": ["Java"],
             "gaps": ["No Docker"], "missing_keywords": list(missing), "unsupported_claims": list(claims)}
 
 
@@ -62,12 +63,16 @@ def test_scores_before_and_after_and_writes_report(template, profile, tmp_path):
                               {"keyword": "Zephyr", "evidence": "Zephyr Scale"}]),
                   {"latex": with_points(template, 7), "changes": ["reordered"]}, scored(96))
     res = tailor(job(), profile, template, llm, tmp_path, compiler=one_page)
-    assert (res.before.percent, res.after.percent) == (70, 96) and res.passed(95) and not res.used_fallback
+    assert (res.before.percent, res.after.percent) == (70, 96) and not res.used_fallback
     writer_prompt = llm.calls[1][1]
     assert "<add_keywords>API testing</add_keywords>" in writer_prompt
     assert "<do_not_claim>Docker, Zephyr</do_not_claim>" in writer_prompt  # unverified, and evidence not in the facts
     text = res.report_path.read_text()
-    assert "Before tailoring: 70% (Moderate)" in text and "After tailoring: 96% (High)" in text and "PASSED" in text
+    for line in ("Original resume compatibility: 70% (Moderate)", "Customized resume compatibility: 96% (High)",
+                 "improvement: +26 points", "keyword alignment: 88%", "Shortlisting potential: Very High",
+                 "Recommendation: Strongly Apply", "Job link: https://x"):
+        assert line in text
+    assert res.pdf_path.with_suffix(".tex").read_text() == res.tex
 
 
 def test_evaluator_is_not_told_the_target(template, profile, tmp_path):
@@ -81,28 +86,27 @@ def test_keeps_best_honest_version_below_target(template, profile, tmp_path):
     llm = FakeLLM(scored(60), {"latex": v[0]}, scored(80), {"latex": v[1]}, scored(88), {"latex": v[2]}, scored(85))
     compiled = []
     res = tailor(job(), profile, template, llm, tmp_path, compiler=lambda tex, out: compiled.append(tex) or 1)
-    assert res.tex == v[1] and res.after.percent == 88 and not res.passed(95)
+    assert res.tex == v[1] and res.after.percent == 88
     assert compiled[-1] == v[1]  # the PDF on disk is the version that was chosen
-    assert "BELOW TARGET" in res.report_path.read_text()
 
 
 def test_unsupported_claims_are_never_used(template, profile, tmp_path):
     edits = [x for n in (7, 8, 9) for x in ({"latex": with_points(template, n)}, scored(99, claims=["Led a team"]))]
     res = tailor(job(), profile, template, FakeLLM(scored(60), *edits), tmp_path, compiler=one_page)
-    assert res.used_fallback and res.tex == template and not res.passed(95)
+    assert res.used_fallback and res.tex == template
 
 
 def test_missing_mandatory_requirement_caps_score(template, profile, tmp_path):
     need = [{"keyword": "Docker", "required": True, "evidence": ""}]
     llm = FakeLLM(scored(60, need), *[x for n in (7, 8, 9) for x in ({"latex": with_points(template, n)}, scored(99, need))])
     res = tailor(job(), profile, template, llm, tmp_path, compiler=one_page)
-    assert res.after.percent == 90 and not res.passed(95)
+    assert res.after.percent == 90
 
 
 def test_thin_job_gets_another_round_then_is_accepted(template, profile, tmp_path):
     llm = FakeLLM(scored(60), *[{"latex": good_edit(template)}, scored(97)] * 3)
     res = tailor(job(), profile, template, llm, tmp_path, compiler=one_page)
-    assert "under 7 points" in llm.calls[3][1] and res.passed(95) and "add more real facts" in res.notes
+    assert "under 7 points" in llm.calls[3][1] and res.after.percent == 97 and "add more real facts" in res.notes
 
 
 def test_point_counts(template):
@@ -137,7 +141,7 @@ def test_too_many_pages_then_fallback(template, profile, tmp_path):
     llm = FakeLLM(scored(60), *[{"latex": with_points(template, 7)}] * 3)
     pages = iter([3, 3, 3, 1])
     res = tailor(job(), profile, template, llm, tmp_path, compiler=lambda tex, out: next(pages))
-    assert res.used_fallback and res.tex == template and "2 page(s)" in res.notes
+    assert res.used_fallback and res.tex == template and "1 page(s)" in res.notes
 
 
 def test_compile_error_feedback(template, profile, tmp_path):
@@ -150,13 +154,27 @@ def test_compile_error_feedback(template, profile, tmp_path):
     assert res.used_fallback and "alignment" in llm.calls[2][1]
 
 
-def test_no_description_is_never_scored_or_passed(template, profile, tmp_path):
-    res = tailor(job(jd=""), profile, template, FakeLLM({"latex": good_edit(template)}), tmp_path, compiler=one_page)
-    assert res.after is None and res.report_path is None and not res.passed(95)
+def test_no_description_uses_base_resume_without_ai(template, profile, tmp_path):
+    res = tailor(job(jd=""), profile, template, FakeLLM(), tmp_path, compiler=one_page)
+    assert res.used_fallback and res.after is None and res.tex == template and "could not be read" in res.notes
+
+
+def test_recruiter_email_signs_and_rejects_unverified_skills(template, profile):
+    ok = recruiter_email(job(), profile, template, FakeLLM({"subject": "SDET", "body": "I automate APIs in Java."}))
+    assert ok.startswith("Subject: SDET") and ok.endswith(profile["linkedin"]) and "Jane Doe" in ok
+    assert recruiter_email(job(), profile, template, FakeLLM({"subject": "SDET", "body": "I run Kubernetes."})) == ""
+
+
+def test_pdftex_only_lines_are_dropped_for_tectonic():
+    src = (FIXTURES / "resume_macros.tex").read_text()
+    out = for_tectonic(src)
+    assert "pdftex" in src and "pdftex" not in out and "glyphtounicode" not in out and "pdfgentounicode" not in out
+    assert "\\usepackage[hidelinks]{hyperref}" in out and experience_points(src) == [2]
 
 
 @pytest.mark.latex
 @pytest.mark.skipif(not shutil.which("tectonic"), reason="tectonic not installed")
-def test_sample_template_compiles_to_one_page(template, tmp_path):
-    assert compile_tex(template, tmp_path / "r.pdf") == 1
+@pytest.mark.parametrize("name", ["resume_sample.tex", "resume_macros.tex"])
+def test_sample_templates_compile_to_one_page(name, tmp_path):
+    assert compile_tex((FIXTURES / name).read_text(), tmp_path / "r.pdf") == 1
     assert (tmp_path / "r.pdf").stat().st_size > 1000
