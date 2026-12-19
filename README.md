@@ -7,7 +7,7 @@ agent never opens an application form, creates an account or submits anything. I
 |---|---|---|
 | AI | your ChatGPT plan, through the Codex CLI (no API key) | OpenAI API key, pay per use |
 | Sheet | `To_Apply.csv` in a folder you choose | Google Sheet + Drive (one-time setup) |
-| When | when you run it | three times a day, computer can be off |
+| When | daily, while the computer is on | three times a day, computer can be off |
 
 OpenAI says not to use the ChatGPT sign-in for public repositories' CI, so it is never stored in GitHub.
 
@@ -47,13 +47,23 @@ Needs [`uv`](https://docs.astral.sh/uv/), `tectonic` (`brew install tectonic`) a
 CANDIDATE_KEY=<key>
 LLM_PROVIDER=codex
 TRACKER=local
-OUT_DIR=/path/to/a/folder
+OUT_DIR="/path/to/a/folder"
 ```
 ```bash
 uv run --env-file private/local.env python -m agent.run --limit 5
 ```
 Codex runs in an empty folder with its tools switched off, because job descriptions are untrusted text. If the plan's
 usage limit is reached the run stops, and the remaining jobs are picked up next time. Optional: `CODEX_MODEL`.
+
+**Daily:** `scripts/run_daily.sh` does one run and shows a notification with the number of new jobs. On a Mac, start it
+from a launchd agent in `~/Library/LaunchAgents` (`ProgramArguments`: `/bin/zsh`, then the script's full path;
+`StartCalendarInterval`: the time). If the Mac is asleep at that time, launchd runs it when the Mac wakes.
+
+**From the JobRadar page:** `scripts/serve.sh` starts a helper on `127.0.0.1:8799`. The "Customized resumes" section of
+[JobRadar](https://ayush-kmr.github.io/jobradar-india-site/) uses it to start a run and to show the jobs,
+scores, resumes and recruiter emails. Nothing is uploaded: the page reads them from this computer, in this computer's
+Chrome only (Chrome asks for permission the first time). Requests from any other website are refused. To allow a different
+page, set `ALLOWED_ORIGINS`. Only one run happens at a time, whether started by the page, the schedule or by hand.
 
 ## Setup for GitHub Actions
 Prerequisites: [`uv`](https://docs.astral.sh/uv/), `gh` logged in to the repo owner's account.

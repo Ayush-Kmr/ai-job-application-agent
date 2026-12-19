@@ -9,9 +9,13 @@ Logs print counts only when CI=true: run logs of a public repository can be read
 from __future__ import annotations
 
 import argparse
+import fcntl
+import json
 import sys
 from collections import Counter
+from contextlib import contextmanager
 from datetime import timezone
+from pathlib import Path
 
 import httpx
 
@@ -105,17 +109,45 @@ def run(settings: Settings, limit: int | None = None) -> Counter:
     return stats
 
 
+@contextmanager
+def single_run(out_dir: Path):
+    """Yields False when another run holds the lock. The system drops the lock if a run crashes."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with (out_dir / ".run.lock").open("w") as fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+
+
+def is_running(out_dir: Path) -> bool:
+    with single_run(out_dir) as free:
+        return not free
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--limit", type=int, default=None, help="handle at most N jobs this run")
     args = parser.parse_args()
     settings = load_settings()
     print(f"tracker: {settings.tracker}; AI: {settings.llm_provider}")
-    try:
-        stats = run(settings, args.limit)
-    except SetupIncomplete as exc:
-        print(f"::warning::Setup incomplete, nothing done: {exc}. See README > Setup.")
-        return 0
+    with single_run(settings.out_dir) as free:
+        if not free:
+            print("another run is in progress, nothing done")
+            return 0
+        started, stats, problem = now_ist(), Counter(), "crashed"
+        try:
+            stats = run(settings, args.limit)
+            problem = "ai_unavailable" if stats.get("stopped_ai_unavailable") else ""
+        except SetupIncomplete as exc:
+            problem = "setup_incomplete"
+            print(f"::warning::Setup incomplete, nothing done: {exc}. See README > Setup.")
+            return 0
+        finally:
+            (settings.out_dir / "last_run.json").write_text(json.dumps(
+                {"started": started, "finished": now_ist(), "problem": problem, "stats": stats}), encoding="utf-8")
     print("summary: " + ", ".join(f"{k}={v}" for k, v in sorted(stats.items())))
     handled = sum(v for k, v in stats.items() if k.startswith("ai_"))
     return 1 if stats.get("errors") and not handled else 0  # fail the run only when nothing could be screened
