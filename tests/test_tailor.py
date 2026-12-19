@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from agent.jobs import Job
-from agent.tailor import CompileError, compile_tex, tailor, validate
+from agent.tailor import CompileError, compile_tex, experience_points, tailor, validate
 
 from .conftest import FakeLLM
 
@@ -42,20 +42,102 @@ def test_guards(template, profile, mutate, expected):
     assert any(expected in p for p in problems), problems
 
 
-def test_retries_then_succeeds(template, profile, tmp_path):
+def scored(percent: int, missing=(), claims=()) -> dict:
+    return {"compatibility": percent, "skills": {"score": percent, "assessment": "ok"}, "strengths": ["Java"],
+            "gaps": ["No Docker"], "missing_keywords": list(missing), "unsupported_claims": list(claims)}
+
+
+def with_points(template: str, n: int) -> str:
+    first = "  \\item Automated 120 regression tests for REST APIs with REST Assured and Postman.\n"
+    return template.replace(first, first + "  \\item Ran the Selenium suite in Jenkins.\n" * (n - 3))
+
+
+def one_page(tex, out):
+    return 1
+
+
+def test_scores_before_and_after_and_writes_report(template, profile, tmp_path):
+    llm = FakeLLM(scored(70, [{"keyword": "API testing", "evidence": "regression tests for REST APIs"},
+                              {"keyword": "Docker", "required": False, "evidence": "Jenkins"},
+                              {"keyword": "Zephyr", "evidence": "Zephyr Scale"}]),
+                  {"latex": with_points(template, 7), "changes": ["reordered"]}, scored(96))
+    res = tailor(job(), profile, template, llm, tmp_path, compiler=one_page)
+    assert (res.before.percent, res.after.percent) == (70, 96) and res.passed(95) and not res.used_fallback
+    writer_prompt = llm.calls[1][1]
+    assert "<add_keywords>API testing</add_keywords>" in writer_prompt
+    assert "<do_not_claim>Docker, Zephyr</do_not_claim>" in writer_prompt  # unverified, and evidence not in the facts
+    text = res.report_path.read_text()
+    assert "Before tailoring: 70% (Moderate)" in text and "After tailoring: 96% (High)" in text and "PASSED" in text
+
+
+def test_evaluator_is_not_told_the_target(template, profile, tmp_path):
+    llm = FakeLLM(scored(96), {"latex": with_points(template, 7)}, scored(96))
+    tailor(job(), profile, template, llm, tmp_path, compiler=one_page)
+    assert all("95" not in part and "target" not in part.lower() for i in (0, 2) for part in llm.calls[i])
+
+
+def test_keeps_best_honest_version_below_target(template, profile, tmp_path):
+    v = [with_points(template, n) for n in (7, 8, 9)]
+    llm = FakeLLM(scored(60), {"latex": v[0]}, scored(80), {"latex": v[1]}, scored(88), {"latex": v[2]}, scored(85))
+    compiled = []
+    res = tailor(job(), profile, template, llm, tmp_path, compiler=lambda tex, out: compiled.append(tex) or 1)
+    assert res.tex == v[1] and res.after.percent == 88 and not res.passed(95)
+    assert compiled[-1] == v[1]  # the PDF on disk is the version that was chosen
+    assert "BELOW TARGET" in res.report_path.read_text()
+
+
+def test_unsupported_claims_are_never_used(template, profile, tmp_path):
+    edits = [x for n in (7, 8, 9) for x in ({"latex": with_points(template, n)}, scored(99, claims=["Led a team"]))]
+    res = tailor(job(), profile, template, FakeLLM(scored(60), *edits), tmp_path, compiler=one_page)
+    assert res.used_fallback and res.tex == template and not res.passed(95)
+
+
+def test_missing_mandatory_requirement_caps_score(template, profile, tmp_path):
+    need = [{"keyword": "Docker", "required": True, "evidence": ""}]
+    llm = FakeLLM(scored(60, need), *[x for n in (7, 8, 9) for x in ({"latex": with_points(template, n)}, scored(99, need))])
+    res = tailor(job(), profile, template, llm, tmp_path, compiler=one_page)
+    assert res.after.percent == 90 and not res.passed(95)
+
+
+def test_thin_job_gets_another_round_then_is_accepted(template, profile, tmp_path):
+    llm = FakeLLM(scored(60), *[{"latex": good_edit(template)}, scored(97)] * 3)
+    res = tailor(job(), profile, template, llm, tmp_path, compiler=one_page)
+    assert "under 7 points" in llm.calls[3][1] and res.passed(95) and "add more real facts" in res.notes
+
+
+def test_point_counts(template):
+    assert experience_points(with_points(template, 12)) == [12]
+    macros = ("\\begin{document}\\section{Work Experience}\\resumeItemListStart\\resumeItem{a}\\resumeItem{b}"
+              "\\resumeItemListEnd\\section{Projects}\\begin{itemize}\\item x\\end{itemize}")
+    assert experience_points(macros) == [2]
+
+
+def test_too_many_points_and_unproven_keyword_rejected(template, profile):
+    assert any("more than 12" in p for p in validate(template, with_points(template, 13), profile))
+    tex = template.replace("Postman.", "Postman and Zephyr.")
+    assert any("no proof" in p for p in validate(template, tex, profile, banned=["Zephyr"]))
+
+
+def test_experience_bank_facts_are_allowed(template, profile):
+    tex = template.replace("Wrote SQL checks", "Ran 40 Kafka and SQL checks")
+    assert validate(template, tex, profile)
+    profile["experience_bank"] = ["Example Corp: ran 40 Kafka checks"]
+    assert validate(template, tex, profile) == []
+
+
+def test_rejected_edit_is_explained_to_the_writer(template, profile, tmp_path):
     bad = {"latex": template.replace("Automated 120", "Automated 999")}
-    llm = FakeLLM(bad, {"latex": good_edit(template), "changes": ["reordered"]})
-    pages = iter([1])
-    res = tailor(job(), profile, template, llm, tmp_path, compiler=lambda tex, out: next(pages))
+    llm = FakeLLM(scored(60), bad, {"latex": with_points(template, 7)}, scored(97))
+    res = tailor(job(), profile, template, llm, tmp_path, compiler=one_page)
     assert not res.used_fallback and "attempt 2" in res.notes
-    assert "999" in llm.calls[1][1] and "rejected" in llm.calls[1][1]
+    assert "999" in llm.calls[2][1] and "rejected" in llm.calls[2][1]
 
 
-def test_two_pages_then_fallback(template, profile, tmp_path):
-    llm = FakeLLM(*[{"latex": good_edit(template)}] * 3)
-    pages = iter([2, 2, 2, 1])
+def test_too_many_pages_then_fallback(template, profile, tmp_path):
+    llm = FakeLLM(scored(60), *[{"latex": with_points(template, 7)}] * 3)
+    pages = iter([3, 3, 3, 1])
     res = tailor(job(), profile, template, llm, tmp_path, compiler=lambda tex, out: next(pages))
-    assert res.used_fallback and res.tex == template and "one page" in res.notes
+    assert res.used_fallback and res.tex == template and "2 page(s)" in res.notes
 
 
 def test_compile_error_feedback(template, profile, tmp_path):
@@ -63,9 +145,14 @@ def test_compile_error_feedback(template, profile, tmp_path):
         if tex != template:
             raise CompileError("! Misplaced alignment tab character &.")
         return 1
-    llm = FakeLLM(*[{"latex": good_edit(template)}] * 3)
+    llm = FakeLLM(scored(60), *[{"latex": good_edit(template)}] * 3)
     res = tailor(job(), profile, template, llm, tmp_path, compiler=compiler)
-    assert res.used_fallback and "alignment" in llm.calls[1][1]
+    assert res.used_fallback and "alignment" in llm.calls[2][1]
+
+
+def test_no_description_is_never_scored_or_passed(template, profile, tmp_path):
+    res = tailor(job(jd=""), profile, template, FakeLLM({"latex": good_edit(template)}), tmp_path, compiler=one_page)
+    assert res.after is None and res.report_path is None and not res.passed(95)
 
 
 @pytest.mark.latex

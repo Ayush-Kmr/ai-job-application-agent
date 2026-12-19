@@ -8,9 +8,14 @@ Runs on GitHub Actions three times a day, with no server to keep alive:
 2. **Screen** – an OpenAI model reads the real job description against the candidate's *verified* profile and
    decides `APPLY`, `MANUAL_REVIEW` or `REJECT` (senior roles, 3+ years mandatory, manual-testing-only, non-tech,
    internships, unverified must-have skills...).
-3. **Tailor** – the approved one-page LaTeX resume is tailored to the job and compiled with Tectonic. Guards reject
-   any version that changes the template's look, contact lines, adds a number or a skill that isn't verified, adds
-   file/shell commands, or runs over one page. After three failed tries the untouched template is used.
+3. **Tailor and score** – every resume is scored against the job description before and after tailoring:
+   compatibility %, Low/Moderate/High, skills / qualifications / experience, strengths, gaps and missing keywords.
+   The approved LaTeX resume is rewritten (summary, skills, 7-12 points per job) using only missing keywords that can be
+   backed by a quote from the verified profile, then compiled with Tectonic and scored again, up to three rounds.
+   Scoring is a separate AI call that is not told the target. Guards reject any version that changes the template's
+   look or contact lines, adds a number, skill or claim that isn't verified, adds file/shell commands, or runs over
+   two pages. **A resume below 95% is never submitted**: the job goes to `Manual_Pending` with the best honest version,
+   its report, and the keywords that were left out because nothing in the profile proves them.
 4. **Apply** – Greenhouse, Lever and Ashby forms (no account needed) are filled with Playwright from the private
    profile and the tailored PDF is attached. **Dry run by default:** the form is filled and screenshotted, never submitted.
 5. **Track** – everything lands in a Google Sheet (`Applied`, `Dry_Run`, `Manual_Pending`, `Rejected`) with links to
@@ -19,7 +24,7 @@ Runs on GitHub Actions three times a day, with no server to keep alive:
 Everything that needs a person goes to **Manual_Pending** with the reason and the tailored resume ready: account
 creation / login, CAPTCHA, OTP, legal declarations and consent boxes, unknown required questions (listed so they can be
 added to the answers bank), unsupported job sites (SmartRecruiters, Workable, Workday, aggregators), and
-`MANUAL_REVIEW` decisions. The agent never creates accounts, never solves or bypasses a CAPTCHA, never uses a
+`MANUAL_REVIEW` decisions, and resumes below the compatibility target. The agent never creates accounts, never solves or bypasses a CAPTCHA, never uses a
 password, never invents experience, and never applies to the same job twice.
 
 ```
@@ -27,7 +32,7 @@ JobRadar snapshot ──► select (fresh, ≥75, unseen) ──► fetch JD (AT
                                                                                     │
          ┌─────────────── REJECT ◄──────────────────────────────────────────────────┤
          ▼                                                                          ▼
-     Rejected tab                                               tailor LaTeX ► tectonic ► 1-page PDF ► Drive
+     Rejected tab                                               tailor ► PDF ► score (≥95% to apply) ► Drive
                                                                                     │
                        Greenhouse / Lever / Ashby + APPLY ◄─────────────────────────┤──► everything else
                                     │                                                          │
@@ -91,7 +96,8 @@ gh variable set CANDIDATE_KEY --body <key>   # the candidate's key in the JobRad
 gh variable set DRY_RUN --body true
 ```
 Optional: `OPENAI_MODEL` (default `gpt-5-mini`), `MIN_SCORE` (75), `MAX_APPLY_PER_DAY` (20), `MAX_APPLY_PER_RUN` (5),
-`MAX_SCREEN_PER_RUN` (15, caps AI cost).
+`MAX_SCREEN_PER_RUN` (15, caps AI cost),
+`MIN_COMPATIBILITY` (95, % needed to submit automatically), `MAX_RESUME_PAGES` (2).
 
 ### 5. First run, then go live
 **Actions → apply → Run workflow** with `limit = 3`. Open the sheet: check `Dry_Run` screenshots and the tailored

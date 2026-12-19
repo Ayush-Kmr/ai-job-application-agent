@@ -26,7 +26,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120 # up to 3 rewrite + score rounds per job
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -56,6 +56,8 @@ jobs:
           MAX_APPLY_PER_DAY: ${{ vars.MAX_APPLY_PER_DAY }}
           MAX_APPLY_PER_RUN: ${{ vars.MAX_APPLY_PER_RUN }}
           MAX_SCREEN_PER_RUN: ${{ vars.MAX_SCREEN_PER_RUN }}
+          MIN_COMPATIBILITY: ${{ vars.MIN_COMPATIBILITY }}
+          MAX_RESUME_PAGES: ${{ vars.MAX_RESUME_PAGES }}
           LIMIT: ${{ inputs.limit }}
         run: uv run python -m agent.run ${LIMIT:+--limit "$LIMIT"}
       - name: Keep the schedule alive

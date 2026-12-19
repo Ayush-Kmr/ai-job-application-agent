@@ -43,6 +43,8 @@ class Settings:
     max_screen_per_run: int  # AI screening calls per run (cost cap)
     max_apply_per_run: int  # form fills (dry run or real) per run
     max_apply_per_day: int  # real submissions per IST day
+    min_compatibility: int  # a resume scoring below this is never submitted automatically
+    max_resume_pages: int
     regions: tuple[str, ...]
     dry_run: bool
     openai_model: str
@@ -60,6 +62,8 @@ def load_settings() -> Settings:
         max_screen_per_run=_int("MAX_SCREEN_PER_RUN", 15),
         max_apply_per_run=_int("MAX_APPLY_PER_RUN", 5),
         max_apply_per_day=_int("MAX_APPLY_PER_DAY", 20),
+        min_compatibility=_int("MIN_COMPATIBILITY", 95),
+        max_resume_pages=_int("MAX_RESUME_PAGES", 2),
         regions=tuple(r.strip() for r in os.environ.get("REGIONS", "india,remote_global").split(",") if r.strip()),
         dry_run=_bool("DRY_RUN", True),
         openai_model=os.environ.get("OPENAI_MODEL", "gpt-5-mini"),

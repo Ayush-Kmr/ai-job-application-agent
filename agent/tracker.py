@@ -17,7 +17,8 @@ from typing import Protocol
 IST = timezone(timedelta(hours=5, minutes=30))
 TABS = ("Applied", "Dry_Run", "Manual_Pending", "Rejected")
 COLUMNS = ("Job_ID", "Logged_At", "Company", "Title", "Location", "Posted_At", "ATS", "Fit_Score", "AI_Score",
-           "Status", "Reason", "Apply_URL", "Resume_PDF", "Screenshot", "Missing_Must_Haves", "Resume_Notes")
+           "Status", "Reason", "Apply_URL", "Resume_PDF", "Screenshot", "Missing_Must_Haves", "Resume_Notes",
+           "Compat_Before", "Compat_After", "Compat_Rating", "Keywords_Not_Claimed", "Compat_Report")
 _URL_COL = "L"  # Apply_URL
 SCOPES = ["https://www.googleapis.com/auth/drive.file"]
 
@@ -143,8 +144,8 @@ class SheetsTracker:
     def upload(self, path: Path, kind: str) -> str:
         from googleapiclient.http import MediaFileUpload
 
-        mime = "application/pdf" if path.suffix == ".pdf" else "image/png"
-        folder = self.subfolders["Resumes" if kind == "resume" else "Screenshots"]
+        mime = {".pdf": "application/pdf", ".md": "text/plain"}.get(path.suffix, "image/png")
+        folder = self.subfolders["Screenshots" if kind == "screenshot" else "Resumes"]
         meta = self.drive.files().create(body={"name": path.name, "parents": [folder]},
                                          media_body=MediaFileUpload(str(path), mimetype=mime),
                                          fields="webViewLink").execute()

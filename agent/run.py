@@ -1,4 +1,4 @@
-"""One scheduled run: discover -> screen -> tailor -> apply (or queue) -> log to the tracker.
+"""One scheduled run: discover -> screen -> tailor and score -> apply (or queue) -> log to the tracker.
 
     uv run python -m agent.run              # uses env settings (DRY_RUN defaults to true)
     uv run python -m agent.run --limit 2    # handle at most 2 jobs, handy for a first test
@@ -86,16 +86,30 @@ async def run(settings: Settings, limit: int | None = None) -> Counter:
                         stats["deferred_budget"] += 1  # not logged, so a later run picks it up while it is fresh
                         continue
 
-                    t = tailor(job, profile, template, llm, settings.out_dir / "resumes")
+                    t = tailor(job, profile, template, llm, settings.out_dir / "resumes",
+                               target=settings.min_compatibility, max_pages=settings.max_resume_pages)
                     stats["resume_fallback" if t.used_fallback else "resume_tailored"] += 1
                     pdf_link = tracker.upload(t.pdf_path, "resume")
                     base |= {"Resume_PDF": pdf_link, "Resume_Notes": t.notes}
+                    if t.before and t.after:
+                        base |= {"Compat_Before": t.before.percent, "Compat_After": t.after.percent,
+                                 "Compat_Rating": t.after.rating, "Keywords_Not_Claimed": ", ".join(t.after.not_claimed),
+                                 "Compat_Report": tracker.upload(t.report_path, "report")}
 
                     if not job.auto_apply_supported or s.decision != "APPLY":
                         why = (f"{job.ats}: needs an account or has no supported form - apply manually"
                                if not job.auto_apply_supported else f"AI review: {s.reason}")
                         tracker.record("Manual_Pending", _row(job, Status="manual", Reason=why, **base))
                         stats["manual"] += 1
+                        continue
+
+                    if not t.passed(settings.min_compatibility):
+                        score = f"{t.after.percent}%" if t.after else "not scored"
+                        tracker.record("Manual_Pending", _row(
+                            job, Status="below compatibility target",
+                            Reason=f"resume compatibility {score}, target {settings.min_compatibility}%: "
+                                   "review the report, then apply manually", **base))
+                        stats["below_compat_target"] += 1
                         continue
 
                     if browser is None:
