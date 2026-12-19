@@ -25,7 +25,7 @@ from pathlib import Path
 
 from pypdf import PdfReader
 
-from .evaluate import Compatibility, evaluate, facts_text, list_requirements, report
+from .evaluate import Compatibility, Requirement, evaluate, facts_text, list_requirements, report
 from .jobs import Job
 from .layout import LINE, fill_page
 from .llm import LLM
@@ -86,6 +86,27 @@ def invented_tech(text: str, template: str, profile: dict) -> list[str]:
     found += [s for s in profile.get("unverified_skills") or []
               if _has_term(re.escape(s), text) and not _has_term(re.escape(s), t_body)]
     return sorted(set(found))
+
+
+_YEARS = re.compile(r"\b(?:[3-9]|1\d)\s*(?:\+|-|\u2013|to)?\s*\d*\s*\+?\s*years", re.I)
+
+
+def tool_overlap(jd: str, facts: str) -> float:
+    """Cheap first guess, without AI: the share of the technologies a description names that the candidate has."""
+    named = [t for t in TECH_TERMS if _has_term(t, jd)]
+    if len(named) < 2:
+        return 0.0
+    have = sum(_has_term(t, facts) for t in named)
+    return max(0.0, have / (len(named) + 2) + 0.03 * have - (0.35 if _YEARS.search(jd) else 0))
+
+
+def score_original(job: Job, profile: dict, template: str, llm: LLM) -> tuple[list[Requirement], Compatibility | None]:
+    """The job's requirements and how the untouched resume does on them; None when the posting says too little."""
+    requirements = list_requirements(job, llm) if job.jd else []
+    if not requirements:
+        return [], None
+    return requirements, evaluate(job, template, facts_text(profile, template), llm, requirements,
+                                  may_claim=lambda k: not invented_tech(k, template, profile))
 
 
 def experience_points(tex: str) -> list[int]:
@@ -219,7 +240,9 @@ def _feedback(score: Compatibility, thin: bool, spare: float) -> str:
 
 
 def tailor(job: Job, profile: dict, template: str, llm: LLM, out_dir: Path, compiler=compile_tex,
-           target: int = 90, max_pages: int = 1) -> TailorResult:
+           target: int = 80, max_pages: int = 1,
+           scored: tuple[list[Requirement], Compatibility | None] | None = None) -> TailorResult:
+    """`scored` is score_original()'s answer, when the caller already has it."""
     out_pdf = out_dir / pdf_name(profile, job)
     facts = facts_text(profile, template)
 
@@ -240,14 +263,13 @@ def tailor(job: Job, profile: dict, template: str, llm: LLM, out_dir: Path, comp
 
     if not job.jd:  # nothing to tailor to
         return finish(base_resume(), True, "base resume, not scored: the job description could not be read")
-    requirements = list_requirements(job, llm)
-    if not requirements:
+    requirements, before = scored or score_original(job, profile, template, llm)
+    if not before:
         return finish(base_resume(), True, "base resume, not scored: the posting doesn't say what it needs")
 
     def score(tex: str) -> Compatibility:
         return evaluate(job, tex, facts, llm, requirements, may_claim=lambda k: not invented_tech(k, template, profile))
 
-    before = score(template)
     add, banned = list(before.addable), list(before.not_claimed)
     wanted = "\n".join(f"- {r.text} ({'mandatory' if r.required else 'optional'}; original: {m})" for r, m in before.checks)
     base = (

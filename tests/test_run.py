@@ -12,7 +12,7 @@ from agent.tracker import LocalTracker
 from .test_tailor import job
 
 
-def do_run(monkeypatch, tmp_path, profile, template, jobs, screens, tailor):
+def do_run(monkeypatch, tmp_path, profile, template, jobs, screens, tailor, original=70):
     tracker = LocalTracker(tmp_path)
     screens = iter(screens)
 
@@ -25,7 +25,7 @@ def do_run(monkeypatch, tmp_path, profile, template, jobs, screens, tailor):
     for name, value in {
         "load_profile": lambda: profile, "load_resume_template": lambda: template, "make_tracker": lambda *a: tracker,
         "make_llm": lambda *a: None, "fetch_snapshot": lambda *a: [], "select_jobs": lambda *a, **k: jobs,
-        "fetch_details": lambda *a: None, "screen": screen, "tailor": tailor,
+        "fetch_details": lambda *a: None, "score_original": lambda *a: ([], Compatibility(original)), "screen": screen, "tailor": tailor,
         "recruiter_email": lambda *a: "Subject: hi",
     }.items():
         monkeypatch.setattr(run_module, name, value)
@@ -35,7 +35,7 @@ def do_run(monkeypatch, tmp_path, profile, template, jobs, screens, tailor):
 
 def test_sheet_rows(monkeypatch, tmp_path, profile, template):
     result = TailorResult(tmp_path / "r.pdf", template, False, "notes", Compatibility(60),
-                          Compatibility(82, strengths=["Java"], gaps=["Spring"], not_claimed=["Docker"]), tmp_path / "r.md")
+                          Compatibility(72, strengths=["Java"], gaps=["Spring"], not_claimed=["Docker"]), tmp_path / "r.md")
     screens = [Screening("APPLY", 90, "fits", [], []), Screening("REJECT", 20, "5+ years", [], []),
                Screening("MANUAL_REVIEW", 70, "shift work", [], []), RuntimeError("OpenAI down")]
     stats, tracker = do_run(monkeypatch, tmp_path, profile, template, [job(id=str(i)) for i in range(4)], screens,
@@ -44,8 +44,8 @@ def test_sheet_rows(monkeypatch, tmp_path, profile, template):
     assert [r["Job_ID"] for r in rows] == ["0", "2"] and stats["added_to_sheet"] == 2
     assert rows[0]["Company"] == "Acme & Co" and rows[0]["Job_Link"] == "https://x"
     assert rows[0]["Resume_PDF"].endswith("r.pdf") and rows[0]["Resume_LaTeX"].endswith("r.tex")
-    assert (rows[0]["Compat_After"], rows[0]["Improvement"], rows[0]["Recommendation"]) == ("82", "22", "Apply")
-    assert rows[0]["Status"] == "Below 90%" and stats["at_target"] == 0
+    assert (rows[0]["Compat_After"], rows[0]["Improvement"], rows[0]["Recommendation"]) == ("72", "12", "Apply")
+    assert rows[0]["Status"] == "Below 80%" and stats["at_target"] == 0
     assert "Check first: shift work" in rows[1]["Notes"]
     assert [r["Job_ID"] for r in tracker._rows("Rejected")] == ["1"]
     assert "3" not in tracker.seen()[0]  # not screened, so the next run tries it again
@@ -65,3 +65,17 @@ def test_job_link_is_kept_when_tailoring_fails(monkeypatch, tmp_path, profile, t
     _, tracker = do_run(monkeypatch, tmp_path, profile, template, [job()], [Screening("APPLY", 90, "", [], [])], boom)
     row = tracker._rows("To_Apply")[0]
     assert row["Job_Link"] == "https://x" and row["Status"] == "No resume"
+
+
+def test_far_off_jobs_are_rejected_before_any_rewriting(monkeypatch, tmp_path, profile, template):
+    stats, tracker = do_run(monkeypatch, tmp_path, profile, template, [job()], [], None, original=45)
+    row = tracker._rows("Rejected")[0]
+    assert stats["match_too_low"] == 1 and "matches 45%" in row["Notes"] and not tracker._rows("To_Apply")
+
+
+def test_closest_descriptions_come_first(monkeypatch):
+    far, near = job(id="far", jd="Kafka, Spark, Scala and Java"), job(id="near", jd="Java, Selenium and SQL")
+    unread, unread_fit = job(id="unread", jd="", score=0), job(id="fit", jd="", score=90)
+    monkeypatch.setattr(run_module, "fetch_details", lambda *a: None)
+    order = run_module._closest_first([unread, far, unread_fit, near], "Java Selenium SQL", 75, None)
+    assert [j.id for j in order] == ["near", "far", "fit"]

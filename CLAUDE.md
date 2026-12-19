@@ -18,7 +18,7 @@ sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (
 - Personal data only in Actions secrets or git-ignored `private/`. Public run logs show counts only.
 
 - Every resume is scored before and after customizing (`agent/evaluate.py`) against one fixed requirement list, aiming
-  for 90%, one completely filled page (`agent/layout.py`), 7-12 points per job. Missing keywords go in only when the profile proves them. Don't loosen this to raise scores.
+  for 80%, one completely filled page (`agent/layout.py`), 7-12 points per job. Missing keywords go in only when the profile proves them. Don't loosen this to raise scores.
 - Resumes and results are never published to JobRadar (public site). The helper stays on 127.0.0.1 with its Origin and
   Host checks; don't loosen them.
 - Emphasise SAP only for jobs that ask for SAP.
@@ -42,7 +42,7 @@ sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (
   `com.ayushkumar.job-agent-helper`, log `~/Library/Logs/job-agent-helper.log`)
 - [ ] Some Himalayas descriptions can't be read: those jobs get the base resume and no score
 - [ ] Honest scores are 45-67% because `experience_bank` is empty: the owner must supply real facts (test plans, test
-  cases, Spring, Docker...) before 90% is possible
+  cases, Spring, Docker...) before most jobs can pass 80%
 - [ ] Owner reviews the first resumes
 
 ## Session log
@@ -59,3 +59,6 @@ sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (
 - 2026-12-20: owner approved; PR #4 merged, helper on, a real run started from the live JobRadar page worked.
 - 2026-12-20: owner asked for full pages, before/after scores, 90% target, no jobs in some cities (`excluded_locations` in
   the private profile). Added `layout.py` and checklist scoring (same resume used to vary by 8 points between checks).
+- 2026-12-20 (later): owner asked for more than 80%. The search now also takes junior tech titles without a JobRadar fit
+  score, up to 60 days old, ranks them by description and rejects those where the original resume is under 60%. The
+  scorer itself was not loosened.

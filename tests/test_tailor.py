@@ -90,7 +90,7 @@ def test_keeps_best_honest_version_below_target(template, profile, tmp_path):
     v = [with_points(template, n) for n in (7, 8, 9)]
     llm = FakeLLM(REQS, scored(60), {"latex": v[0]}, scored(80), {"latex": v[1]}, scored(85), {"latex": v[2]}, scored(75))
     compiled = []
-    res = tailor(job(), profile, template, llm, tmp_path, compiler=lambda tex, out: compiled.append(tex) or 1)
+    res = tailor(job(), profile, template, llm, tmp_path, compiler=lambda tex, out: compiled.append(tex) or 1, target=90)
     assert res.tex == v[1] and res.after.percent == 85
     assert compiled[-1] == v[1]  # the PDF on disk is the version that was chosen
 

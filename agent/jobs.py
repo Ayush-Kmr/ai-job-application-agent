@@ -1,8 +1,9 @@
-"""Job discovery: pick fresh, relevant, not-yet-handled jobs from the JobRadar India snapshot.
+"""Job discovery: pick relevant, not-yet-handled jobs from the JobRadar India snapshot.
 
 JobRadar (a separate repo) already pulls ~1,400 public company job boards three times a day and scores every job
 for the candidate (role, skills, experience and location fit, hard rules for senior / 4+ years / non-tech roles).
-This module only narrows that list to what is worth an application right now.
+That fit score misses many jobs whose description matches well, so junior technical titles are taken too; run.py then
+ranks them by their real description.
 """
 from __future__ import annotations
 
@@ -28,6 +29,12 @@ _HOST_TO_ATS = (
     ("workable.com", "workable"),
     ("myworkdayjobs.com", "workday"),
 )
+
+
+_TECH_TITLE = re.compile(r"software|developer|programmer|\bsde\b|sdet|\bqa\b|test|quality|automation|back-?end|python|\bjava\b|"
+                         r"abap|platform|support engineer|application support|data (?:analyst|engineer)", re.I)
+_NOT_JUNIOR = re.compile(r"senior|\bsr\b|lead|staff|principal|manager|architect|head|director|\biii\b|\biv\b|\bintern(?:ship)?\b|"
+                         r"expert|sales|account", re.I)
 
 
 @dataclass
@@ -106,17 +113,23 @@ def select_jobs(
     seen_ids: set[str],
     seen_urls: set[str] = frozenset(),
     excluded_locations: list[str] | tuple[str, ...] = (),
+    max_years: float | None = None,
     now: datetime | None = None,
 ) -> list[Job]:
-    """Fresh jobs the candidate fits, best first: SAP matches (her first choice), then score, then newest."""
+    """Jobs the candidate fits, best first: SAP matches (her first choice), then score, then newest.
+
+    With `max_years`, junior technical titles asking for no more experience than that are taken without a fit score."""
     now = now or datetime.now(timezone.utc)
     cutoff = now - timedelta(hours=max_age_hours)
     picked: dict[str, Job] = {}
     for raw in snapshot:
-        fit = raw.get(candidate_key)
-        if not fit or raw.get("status", "active") != "active":
+        fit = raw.get(candidate_key) or {}
+        title = raw.get("title") or ""
+        junior = (max_years is not None and _TECH_TITLE.search(title) and not _NOT_JUNIOR.search(title)
+                  and ((raw.get("experience") or {}).get("min") or 0) <= max_years)
+        if raw.get("status", "active") != "active" or raw.get("region") not in regions:
             continue
-        if int(fit.get("score", 0)) < min_score or raw.get("region") not in regions:
+        if not junior and (not fit or int(fit.get("score", 0)) < min_score):
             continue
         if only_in(raw.get("locations") or [], excluded_locations):
             continue

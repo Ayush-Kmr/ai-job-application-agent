@@ -1,4 +1,4 @@
-"""One scheduled run: discover -> screen -> tailor and score -> one row per job in the tracker sheet.
+"""One scheduled run: discover -> read and rank -> score the original -> screen -> tailor -> one row per job.
 
     uv run python -m agent.run              # uses env settings
     uv run python -m agent.run --limit 2    # handle at most 2 jobs, handy for a first test
@@ -13,8 +13,9 @@ import fcntl
 import json
 import sys
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from datetime import timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -22,10 +23,11 @@ import httpx
 from .config import (SetupIncomplete, Settings, load_profile, load_resume_template, load_settings,
                      require_candidate_key)
 from .details import fetch_details
+from .evaluate import facts_text
 from .jobs import Job, fetch_snapshot, normalize_url, select_jobs
 from .llm import LLMUnavailable, make_llm
 from .screen import screen
-from .tailor import TailorResult, recruiter_email, tailor
+from .tailor import TailorResult, recruiter_email, score_original, tailor, tool_overlap
 from .tracker import Tracker, make_tracker, now_ist
 
 UA = "ai-job-application-agent/0.1 (+https://github.com/Ayush-Kmr/ai-job-application-agent)"
@@ -52,6 +54,17 @@ def _resume_columns(t: TailorResult, tracker: Tracker) -> dict:
     return cols
 
 
+def _closest_first(jobs: list[Job], facts: str, min_score: int, client: httpx.Client) -> list[Job]:
+    """Read every description and put the jobs whose tools she has first; a new posting wins a close call.
+    Unreadable ones come last, and only when JobRadar already rated them a fit."""
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda j: fetch_details(j, client), jobs))
+    week_ago = datetime.now(timezone.utc) - timedelta(days=7)
+    ranked = sorted(((tool_overlap(j.jd, facts) + (0.1 if j.posted_at > week_ago else 0), j) for j in jobs if j.jd),
+                    key=lambda x: -x[0])
+    return [j for _, j in ranked] + [j for j in jobs if not j.jd and j.score >= min_score]
+
+
 def _status(t: TailorResult, target: int) -> str:
     if not t.after:
         return "Not scored"
@@ -73,15 +86,25 @@ def run(settings: Settings, limit: int | None = None) -> Counter:
         seen_ids, seen_urls = tracker.seen()
         jobs = select_jobs(snapshot, candidate_key=settings.candidate_key, min_score=settings.min_score,
                            max_age_hours=settings.max_age_hours, regions=settings.regions, seen_ids=seen_ids,
-                           excluded_locations=profile.get("excluded_locations") or (),
+                           excluded_locations=profile.get("excluded_locations") or (), max_years=settings.max_years,
                            seen_urls={normalize_url(u) for u in seen_urls})
         stats["snapshot_jobs"] = len(snapshot)
         stats["fresh_relevant"] = len(jobs)
+        jobs = _closest_first(jobs, facts_text(profile, template), settings.min_score, client)
 
         for job in jobs[: min(settings.max_screen_per_run, limit or 10**6)]:
             screened = False
             try:
-                fetch_details(job, client)
+                scored = score_original(job, profile, template, llm)
+                before = scored[1]
+                if before and before.percent < settings.min_original:
+                    screened = True
+                    stats["match_too_low"] += 1
+                    log(f"[MATCH {before.percent}%] {job.company} - {job.title}")
+                    lacking = ", ".join(r.text for r, m in before.checks if r.required and m == "none")[:300]
+                    tracker.record("Rejected", _row(job, Status="match too low", Compat_Before=before.percent,
+                                                    Notes=f"Her resume matches {before.percent}%. Missing: {lacking or 'see the job'}"))
+                    continue
                 s = screen(job, profile, llm)
                 screened = True
                 stats[f"ai_{s.decision.lower()}"] += 1
@@ -90,7 +113,7 @@ def run(settings: Settings, limit: int | None = None) -> Counter:
                     tracker.record("Rejected", _row(job, Status="rejected by AI screen", Notes=s.reason))
                     continue
                 t = tailor(job, profile, template, llm, settings.out_dir / "resumes",
-                           target=settings.target_compatibility, max_pages=settings.max_resume_pages)
+                           target=settings.target_compatibility, max_pages=settings.max_resume_pages, scored=scored)
                 notes = t.notes if s.decision == "APPLY" else f"Check first: {s.reason} | {t.notes}"
                 tracker.record("To_Apply", _row(
                     job, Status=_status(t, settings.target_compatibility), Notes=notes, **_resume_columns(t, tracker),

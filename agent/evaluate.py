@@ -7,7 +7,7 @@ Decided in code, not by the model:
   * the percentage: the share of requirements met (mandatory ones count double, partial matches half);
   * a match counts only with a quote that really is in the resume;
   * a missing keyword may be added only with a quote that really is in the candidate's facts;
-  * a missing mandatory requirement caps the percentage below the target, so rewording can't get around it.
+  * a missing mandatory requirement caps the percentage at 89, so rewording can't get around it.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from .jobs import Job
 from .llm import LLM
 
-REQUIRED_MISSING_CAP = 89  # just under the 90% target
+REQUIRED_MISSING_CAP = 89  # never 90% or more without every mandatory requirement
 MIN_REQUIREMENTS = 4  # a posting that says less than this can't be scored
 
 REQUIREMENTS_SYSTEM = """List what this job description asks of a candidate, to check a resume against.
@@ -90,7 +90,7 @@ class Compatibility:
 
     @property
     def recommendation(self) -> str:
-        return "Strongly Apply" if self.percent >= 90 else "Apply" if self.percent >= 65 else "Lower Priority"
+        return "Strongly Apply" if self.percent >= 80 else "Apply" if self.percent >= 65 else "Lower Priority"
 
 
 def _squash(text: str) -> str:

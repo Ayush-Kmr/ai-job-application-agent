@@ -42,6 +42,8 @@ class Settings:
     max_age_hours: int
     max_screen_per_run: int  # AI screening calls per run (cost cap)
     target_compatibility: int  # rewriting stops once a resume honestly scores this
+    min_original: int  # an original resume below this can't honestly be reworded up to the target
+    max_years: int  # most experience a job may ask for
     max_resume_pages: int
     regions: tuple[str, ...]
     llm_provider: str  # "codex" (ChatGPT plan, owner's computer) or "openai" (API key)
@@ -57,9 +59,11 @@ def load_settings() -> Settings:
         snapshot_url=os.environ.get("SNAPSHOT_URL", DEFAULT_SNAPSHOT),
         candidate_key=os.environ.get("CANDIDATE_KEY", "").strip(),
         min_score=_int("MIN_SCORE", 75),
-        max_age_hours=_int("MAX_AGE_HOURS", 72),
+        max_age_hours=_int("MAX_AGE_HOURS", 60 * 24),
         max_screen_per_run=_int("MAX_SCREEN_PER_RUN", 15),
-        target_compatibility=_int("TARGET_COMPATIBILITY", 90),
+        target_compatibility=_int("TARGET_COMPATIBILITY", 80),
+        min_original=_int("MIN_ORIGINAL", 60),
+        max_years=_int("MAX_YEARS", 2),
         max_resume_pages=_int("MAX_RESUME_PAGES", 1),
         regions=tuple(r.strip() for r in os.environ.get("REGIONS", "india,remote_global").split(",") if r.strip()),
         llm_provider=os.environ.get("LLM_PROVIDER") or (
