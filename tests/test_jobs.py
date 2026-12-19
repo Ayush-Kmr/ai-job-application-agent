@@ -40,3 +40,10 @@ def test_detect_ats():
     assert detect_ats("Greenhouse", "https://careers.acme.com/jobs?gh_jid=12") == "greenhouse_custom"
     assert detect_ats("SmartRecruiters", "https://jobs.smartrecruiters.com/A/1") == "smartrecruiters"
     assert detect_ats("Himalayas", "https://himalayas.app/companies/a/jobs/b") == "other"
+
+
+def test_excluded_locations_drop_only_jobs_with_no_other_place():
+    snap = [{**raw(str(n)), "locations": places} for n, places in enumerate(
+        (["Delhi NCR"], ["Noida", "Delhi NCR"], ["Noida", "Pune"], ["Delhi NCR", "Remote India"], ["Bengaluru"], []))]
+    assert sorted(j.id for j in pick(snap, excluded_locations=["Delhi", "Noida"])) == ["2", "3", "4", "5"]
+    assert len(pick(snap)) == 6

@@ -17,6 +17,7 @@
     "Chennai",
     "Remote (India)"
   ],
+  "excluded_locations": [],
   "verified_skills": [
     "Java",
     "Python",

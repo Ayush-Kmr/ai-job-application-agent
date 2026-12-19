@@ -45,6 +45,7 @@ def test_sheet_rows(monkeypatch, tmp_path, profile, template):
     assert rows[0]["Company"] == "Acme & Co" and rows[0]["Job_Link"] == "https://x"
     assert rows[0]["Resume_PDF"].endswith("r.pdf") and rows[0]["Resume_LaTeX"].endswith("r.tex")
     assert (rows[0]["Compat_After"], rows[0]["Improvement"], rows[0]["Recommendation"]) == ("82", "22", "Apply")
+    assert rows[0]["Status"] == "Below 90%" and stats["at_target"] == 0
     assert "Check first: shift work" in rows[1]["Notes"]
     assert [r["Job_ID"] for r in tracker._rows("Rejected")] == ["1"]
     assert "3" not in tracker.seen()[0]  # not screened, so the next run tries it again
