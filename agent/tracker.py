@@ -15,10 +15,11 @@ from pathlib import Path
 from typing import Protocol
 
 IST = timezone(timedelta(hours=5, minutes=30))
-TABS = ("Applied", "Dry_Run", "Manual_Pending", "Rejected")
-COLUMNS = ("Job_ID", "Logged_At", "Company", "Title", "Location", "Posted_At", "ATS", "Fit_Score", "AI_Score",
-           "Status", "Reason", "Apply_URL", "Resume_PDF", "Screenshot", "Missing_Must_Haves", "Resume_Notes")
-_URL_COL = "L"  # Apply_URL
+TABS = ("To_Apply", "Rejected")
+COLUMNS = ("Company", "Title", "Job_Link", "Resume_PDF", "Status", "Recommendation", "Shortlisting", "Compat_Before",
+           "Compat_After", "Improvement", "Keyword_Alignment", "Strengths", "Risks", "Keywords_Not_Claimed", "Location",
+           "Posted_At", "Fit_Score", "Notes", "Recruiter_Email", "Resume_LaTeX", "Report", "Added_At", "Job_ID")
+_ID_COL, _URL_COL = (chr(ord("A") + COLUMNS.index(c)) for c in ("Job_ID", "Job_Link"))
 SCOPES = ["https://www.googleapis.com/auth/drive.file"]
 
 
@@ -26,15 +27,10 @@ def now_ist() -> str:
     return datetime.now(IST).strftime("%Y-%m-%d %H:%M IST")
 
 
-def today_ist() -> str:
-    return datetime.now(IST).strftime("%Y-%m-%d")
-
-
 class Tracker(Protocol):
     def seen(self) -> tuple[set[str], set[str]]: ...
-    def count_today(self, tab: str) -> int: ...
     def record(self, tab: str, row: dict) -> None: ...
-    def upload(self, path: Path, kind: str) -> str: ...
+    def upload(self, path: Path) -> str: ...
 
 
 class LocalTracker:
@@ -51,10 +47,7 @@ class LocalTracker:
 
     def seen(self) -> tuple[set[str], set[str]]:
         rows = [r for tab in TABS for r in self._rows(tab)]
-        return {r["Job_ID"] for r in rows}, {r["Apply_URL"] for r in rows}
-
-    def count_today(self, tab: str) -> int:
-        return sum(1 for r in self._rows(tab) if r["Logged_At"].startswith(today_ist()))
+        return {r["Job_ID"] for r in rows}, {r["Job_Link"] for r in rows}
 
     def record(self, tab: str, row: dict) -> None:
         path = self.dir / f"{tab}.csv"
@@ -65,7 +58,7 @@ class LocalTracker:
                 writer.writeheader()
             writer.writerow({c: row.get(c, "") for c in COLUMNS})
 
-    def upload(self, path: Path, kind: str) -> str:
+    def upload(self, path: Path) -> str:
         return str(path)
 
 
@@ -81,9 +74,8 @@ class SheetsTracker:
         self.drive = build("drive", "v3", credentials=creds, cache_discovery=False)
         self.sheets = build("sheets", "v4", credentials=creds, cache_discovery=False)
         self.folder = self._find_or_create_folder(folder_name, None)
-        self.subfolders = {k: self._find_or_create_folder(k, self.folder) for k in ("Resumes", "Screenshots")}
+        self.resumes = self._find_or_create_folder("Resumes", self.folder)
         self.sheet_id = self._find_or_create_sheet(title)
-        self._rows_cache: dict[str, list[list[str]]] = {}
 
     # --- Drive helpers -------------------------------------------------------------------------------------------
     def _find(self, name: str, mime: str, parent: str | None) -> str | None:
@@ -124,15 +116,11 @@ class SheetsTracker:
 
     # --- Tracker API ---------------------------------------------------------------------------------------------
     def seen(self) -> tuple[set[str], set[str]]:
-        ranges = [f"{t}!A2:A" for t in TABS] + [f"{t}!{_URL_COL}2:{_URL_COL}" for t in TABS]
+        ranges = [f"{t}!{_ID_COL}2:{_ID_COL}" for t in TABS] + [f"{t}!{_URL_COL}2:{_URL_COL}" for t in TABS]
         vrs = self.sheets.spreadsheets().values().batchGet(spreadsheetId=self.sheet_id, ranges=ranges).execute()
         cols = [[r[0] for r in vr.get("values", []) if r] for vr in vrs.get("valueRanges", [])]
         half = len(TABS)
         return {v for c in cols[:half] for v in c}, {v for c in cols[half:] for v in c}
-
-    def count_today(self, tab: str) -> int:
-        vr = self.sheets.spreadsheets().values().get(spreadsheetId=self.sheet_id, range=f"{tab}!B2:B").execute()
-        return sum(1 for r in vr.get("values", []) if r and r[0].startswith(today_ist()))
 
     def record(self, tab: str, row: dict) -> None:
         # RAW, never USER_ENTERED: a job title like "=IMPORTXML(...)" from the web must stay plain text
@@ -140,12 +128,11 @@ class SheetsTracker:
             spreadsheetId=self.sheet_id, range=f"{tab}!A1", valueInputOption="RAW", insertDataOption="INSERT_ROWS",
             body={"values": [[str(row.get(c, "")) for c in COLUMNS]]}).execute()
 
-    def upload(self, path: Path, kind: str) -> str:
+    def upload(self, path: Path) -> str:
         from googleapiclient.http import MediaFileUpload
 
-        mime = "application/pdf" if path.suffix == ".pdf" else "image/png"
-        folder = self.subfolders["Resumes" if kind == "resume" else "Screenshots"]
-        meta = self.drive.files().create(body={"name": path.name, "parents": [folder]},
+        mime = "application/pdf" if path.suffix == ".pdf" else "text/plain"
+        meta = self.drive.files().create(body={"name": path.name, "parents": [self.resumes]},
                                          media_body=MediaFileUpload(str(path), mimetype=mime),
                                          fields="webViewLink").execute()
         return meta["webViewLink"]
