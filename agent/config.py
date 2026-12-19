@@ -44,7 +44,9 @@ class Settings:
     target_compatibility: int  # rewriting stops once a resume honestly scores this
     max_resume_pages: int
     regions: tuple[str, ...]
+    llm_provider: str  # "codex" (ChatGPT plan, owner's computer) or "openai" (API key)
     openai_model: str
+    codex_model: str  # empty: Codex's own default
     tracker: str  # "sheets" or "local"
     out_dir: Path
     log_details: bool  # print job titles; off in CI because run logs of a public repo are public
@@ -60,6 +62,9 @@ def load_settings() -> Settings:
         target_compatibility=_int("TARGET_COMPATIBILITY", 95),
         max_resume_pages=_int("MAX_RESUME_PAGES", 1),
         regions=tuple(r.strip() for r in os.environ.get("REGIONS", "india,remote_global").split(",") if r.strip()),
+        llm_provider=os.environ.get("LLM_PROVIDER") or (
+            "openai" if os.environ.get("OPENAI_API_KEY") or _bool("CI", False) else "codex"),
+        codex_model=os.environ.get("CODEX_MODEL", ""),
         openai_model=os.environ.get("OPENAI_MODEL", "gpt-5-mini"),
         tracker=os.environ.get("TRACKER", "sheets" if os.environ.get("GOOGLE_OAUTH_JSON") else "local"),
         out_dir=Path(os.environ.get("OUT_DIR", str(ROOT / "out"))),
