@@ -35,14 +35,14 @@ class Tracker(Protocol):
 
 class LocalTracker:
     def __init__(self, out_dir: Path):
-        self.dir = out_dir / "tracker"
+        self.dir = out_dir
         self.dir.mkdir(parents=True, exist_ok=True)
 
     def _rows(self, tab: str) -> list[dict]:
         path = self.dir / f"{tab}.csv"
         if not path.exists():
             return []
-        with path.open(newline="", encoding="utf-8") as fh:
+        with path.open(newline="", encoding="utf-8-sig") as fh:
             return list(csv.DictReader(fh))
 
     def seen(self) -> tuple[set[str], set[str]]:
@@ -52,7 +52,7 @@ class LocalTracker:
     def record(self, tab: str, row: dict) -> None:
         path = self.dir / f"{tab}.csv"
         new = not path.exists()
-        with path.open("a", newline="", encoding="utf-8") as fh:
+        with path.open("a", newline="", encoding="utf-8-sig") as fh:  # the mark makes Excel read UTF-8
             writer = csv.DictWriter(fh, fieldnames=COLUMNS)
             if new:
                 writer.writeheader()

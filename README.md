@@ -1,12 +1,20 @@
 # AI Job Application Agent
 
 Finds relevant jobs, customizes the resume for each one and lists them in a Google Sheet. **You apply by hand.** The
-agent never opens an application form, creates an account or submits anything. Runs on GitHub Actions three times a day.
+agent never opens an application form, creates an account or submits anything. It runs in one of two ways:
+
+| | On your computer | On GitHub Actions |
+|---|---|---|
+| AI | your ChatGPT plan, through the Codex CLI (no API key) | OpenAI API key, pay per use |
+| Sheet | `To_Apply.csv` in a folder you choose | Google Sheet + Drive (one-time setup) |
+| When | when you run it | three times a day, computer can be off |
+
+OpenAI says not to use the ChatGPT sign-in for public repositories' CI, so it is never stored in GitHub.
 
 1. **Discover** – takes the fresh jobs (≤ 72 h old, fit score ≥ 75) that
    [JobRadar India](https://ayush-kmr.github.io/jobradar-india-site/) already pulled from ~1,400 public company job
    boards and scored for the candidate. Jobs already in the sheet (same ID or same link) are skipped.
-2. **Screen** – an OpenAI model reads the real job description against the candidate's *verified* profile. Clear
+2. **Screen** – the AI reads the real job description against the candidate's *verified* profile. Clear
    mismatches (senior roles, 3+ years mandatory, non-tech, unverified must-have skills...) go to the `Rejected` tab.
 3. **Customize and score** – the resume is scored against the job description, rewritten (summary, skills, 7-12 points
    per job) and scored again, up to three rounds, aiming for 95%. The best honest version is kept, whatever it scores.
@@ -32,7 +40,22 @@ remembers which jobs it has handled. Scores are AI estimates, not the company's 
 * Resumes and reports go to the owner's Google Drive, never to Actions artifacts (public on public repos).
 * Sheet writes use `RAW` input so a job title like `=IMPORTXML(...)` cannot become a formula.
 
-## Setup
+## Run it on your computer with ChatGPT
+Needs [`uv`](https://docs.astral.sh/uv/), `tectonic` (`brew install tectonic`) and the Codex CLI signed in with ChatGPT
+(`codex login`). Put your files in `private/` (step 2 below) and create `private/local.env`:
+```
+CANDIDATE_KEY=<key>
+LLM_PROVIDER=codex
+TRACKER=local
+OUT_DIR=/path/to/a/folder
+```
+```bash
+uv run --env-file private/local.env python -m agent.run --limit 5
+```
+Codex runs in an empty folder with its tools switched off, because job descriptions are untrusted text. If the plan's
+usage limit is reached the run stops, and the remaining jobs are picked up next time. Optional: `CODEX_MODEL`.
+
+## Setup for GitHub Actions
 Prerequisites: [`uv`](https://docs.astral.sh/uv/), `gh` logged in to the repo owner's account.
 
 ### 1. OpenAI key
@@ -79,5 +102,4 @@ its own schedule (GitHub disables schedules of public repos after 60 days withou
 ```bash
 uv sync
 uv run pytest -q                          # LaTeX tests skip if tectonic is missing
-CANDIDATE_KEY=<key> OPENAI_API_KEY=... uv run python -m agent.run --limit 2   # local CSV tracker in out/
 ```

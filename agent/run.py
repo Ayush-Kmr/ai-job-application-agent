@@ -19,7 +19,7 @@ from .config import (SetupIncomplete, Settings, load_profile, load_resume_templa
                      require_candidate_key)
 from .details import fetch_details
 from .jobs import Job, fetch_snapshot, normalize_url, select_jobs
-from .llm import OpenAILLM
+from .llm import LLMUnavailable, make_llm
 from .screen import screen
 from .tailor import TailorResult, recruiter_email, tailor
 from .tracker import Tracker, make_tracker, now_ist
@@ -56,7 +56,7 @@ def run(settings: Settings, limit: int | None = None) -> Counter:
     profile = load_profile()
     template = load_resume_template()
     tracker = make_tracker(settings.tracker, settings.out_dir, profile)
-    llm = OpenAILLM(settings.openai_model)
+    llm = make_llm(settings.llm_provider, settings.openai_model, settings.codex_model)
 
     with httpx.Client(headers={"User-Agent": UA}, timeout=30, follow_redirects=True) as client:
         snapshot = fetch_snapshot(settings.snapshot_url, client)
@@ -88,6 +88,10 @@ def run(settings: Settings, limit: int | None = None) -> Counter:
                 stats["resume_base" if t.used_fallback else "resume_customized"] += 1
             except SetupIncomplete:
                 raise
+            except LLMUnavailable as exc:  # nothing is logged for this job, so the next run picks it up
+                stats["stopped_ai_unavailable"] = 1
+                log(f"    !! stopped: {exc}")
+                break
             except Exception as exc:  # one bad job must not stop the run
                 stats["errors"] += 1
                 log(f"    !! {type(exc).__name__}: {exc}")
@@ -106,7 +110,7 @@ def main() -> int:
     parser.add_argument("--limit", type=int, default=None, help="handle at most N jobs this run")
     args = parser.parse_args()
     settings = load_settings()
-    print(f"tracker: {settings.tracker}; model: {settings.openai_model}")
+    print(f"tracker: {settings.tracker}; AI: {settings.llm_provider}")
     try:
         stats = run(settings, args.limit)
     except SetupIncomplete as exc:

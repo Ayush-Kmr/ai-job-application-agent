@@ -8,7 +8,11 @@ GitHub Actions (`.github/workflows/apply.yml`, 07:00 / 15:00 / 23:00 IST) runs `
 JobRadar snapshot -> select -> fetch job description -> OpenAI screen -> score + customize LaTeX resume -> one row per
 job in the Google Sheet. The owner applies by hand from the sheet. Setup steps are in `README.md`.
 
+It also runs on the owner's Mac with their ChatGPT plan through the Codex CLI (`LLM_PROVIDER=codex`), no API key; the
+sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (git-ignored).
+
 ## Rules
+- Never put the Codex/ChatGPT sign-in (`~/.codex/auth.json`) in GitHub: OpenAI rules it out for public repos.
 - Repo lives on the personal account `Ayush-Kmr`, never the work account. Commit with that account's noreply email.
 - The agent never applies or opens forms (owner's decision, 2026-12-19). Never invent experience or skills.
 - Personal data only in Actions secrets or git-ignored `private/`. Public run logs show counts only.
@@ -18,6 +22,7 @@ job in the Google Sheet. The owner applies by hand from the sheet. Setup steps a
 - Emphasise SAP only for jobs that ask for SAP.
 
 ## Commands
+- Run on the Mac with ChatGPT: `uv run --env-file private/local.env python -m agent.run --limit 5`
 - Tests: `uv run pytest -q` (LaTeX tests skip if tectonic is missing)
 - Leak check before every push: `uv run pytest -q tests/test_no_personal_data.py`
 - Store profile + resume secrets: `uv run python scripts/pack_secrets.py`
@@ -27,9 +32,9 @@ job in the Google Sheet. The owner applies by hand from the sheet. Setup steps a
 
 ## Status (2026-12-19)
 - [x] `PROFILE_JSON_B64` and `RESUME_TEX_B64` (from the owner's ChatGPT chat)
-- [ ] `OPENAI_API_KEY` (owner)
-- [ ] `GOOGLE_OAUTH_JSON` (owner, README Setup step 3)
-- [ ] Trial run with limit 3, owner reviews the sheet and PDFs
+- [x] Works on the Mac with the ChatGPT plan (no key, no Google setup)
+- [ ] Optional, only for GitHub runs: `OPENAI_API_KEY` and `GOOGLE_OAUTH_JSON`; without them those runs do nothing
+- [ ] Owner reviews the first resumes and decides on a daily schedule on the Mac
 
 ## Session log
 - 2026-12-18: built the agent, published the repo, schedule on, dry run on.
@@ -39,3 +44,4 @@ job in the Google Sheet. The owner applies by hand from the sheet. Setup steps a
   points per job, up to 2 pages). Tested with fake AI replies only; real scores are unknown until the key is set.
 - 2026-12-19 (later): owner changed the goal: fill the sheet with job link, company and customized resume, they apply by
   hand. Form filling, dry run and Playwright removed; shortlisting assessment, recruiter email draft and .tex added.
+- 2026-12-19 (evening): owner asked to use ChatGPT instead of an API key: added the Codex provider.

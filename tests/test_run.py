@@ -4,6 +4,7 @@ from dataclasses import replace
 import agent.run as run_module
 from agent.config import load_settings
 from agent.evaluate import Compatibility
+from agent.llm import LLMUnavailable
 from agent.screen import Screening
 from agent.tailor import TailorResult
 from agent.tracker import LocalTracker
@@ -23,7 +24,7 @@ def do_run(monkeypatch, tmp_path, profile, template, jobs, screens, tailor):
 
     for name, value in {
         "load_profile": lambda: profile, "load_resume_template": lambda: template, "make_tracker": lambda *a: tracker,
-        "OpenAILLM": lambda m: None, "fetch_snapshot": lambda *a: [], "select_jobs": lambda *a, **k: jobs,
+        "make_llm": lambda *a: None, "fetch_snapshot": lambda *a: [], "select_jobs": lambda *a, **k: jobs,
         "fetch_details": lambda *a: None, "screen": screen, "tailor": tailor,
         "recruiter_email": lambda *a: "Subject: hi",
     }.items():
@@ -47,6 +48,14 @@ def test_sheet_rows(monkeypatch, tmp_path, profile, template):
     assert "Check first: shift work" in rows[1]["Notes"]
     assert [r["Job_ID"] for r in tracker._rows("Rejected")] == ["1"]
     assert "3" not in tracker.seen()[0]  # not screened, so the next run tries it again
+
+
+def test_plan_limit_stops_the_run_and_keeps_jobs_for_later(monkeypatch, tmp_path, profile, template):
+    def limit(*a, **k):
+        raise LLMUnavailable("usage limit reached")
+    stats, tracker = do_run(monkeypatch, tmp_path, profile, template, [job(id="1"), job(id="2")],
+                            [Screening("APPLY", 90, "", [], [])], limit)
+    assert stats["stopped_ai_unavailable"] == 1 and tracker.seen() == (set(), set())
 
 
 def test_job_link_is_kept_when_tailoring_fails(monkeypatch, tmp_path, profile, template):
