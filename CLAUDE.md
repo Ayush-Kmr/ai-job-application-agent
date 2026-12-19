@@ -19,6 +19,8 @@ sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (
 
 - Every resume is scored before and after customizing (`agent/evaluate.py`), aiming for 95%, one page, 7-12 points per
   job. Missing keywords go in only when the profile proves them. Don't loosen this to raise scores.
+- Resumes and results are never published to JobRadar (public site). The helper stays on 127.0.0.1 with its Origin and
+  Host checks; don't loosen them.
 - Emphasise SAP only for jobs that ask for SAP.
 
 ## Commands
@@ -34,7 +36,11 @@ sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (
 - [x] `PROFILE_JSON_B64` and `RESUME_TEX_B64` (from the owner's ChatGPT chat)
 - [x] Works on the Mac with the ChatGPT plan (no key, no Google setup)
 - [ ] Optional, only for GitHub runs: `OPENAI_API_KEY` and `GOOGLE_OAUTH_JSON`; without them those runs do nothing
-- [ ] Owner reviews the first resumes and decides on a daily schedule on the Mac
+- [x] Daily at 09:30 on the Mac: launchd agent `com.ayushkumar.job-agent` runs `scripts/run_daily.sh`, log in
+  `~/Library/Logs/job-agent.log`. Stop it: `launchctl bootout gui/$(id -u)/com.ayushkumar.job-agent`
+- [ ] JobRadar section "Customized resumes" (`agent/serve.py`, port 8799, launchd agent
+  `com.ayushkumar.job-agent-helper`): built and tested; goes live once the owner OKs both PRs and the helper is loaded
+- [ ] Owner reviews the first resumes
 
 ## Session log
 - 2026-12-18: built the agent, published the repo, schedule on, dry run on.
@@ -45,3 +51,5 @@ sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (
 - 2026-12-19 (later): owner changed the goal: fill the sheet with job link, company and customized resume, they apply by
   hand. Form filling, dry run and Playwright removed; shortlisting assessment, recruiter email draft and .tex added.
 - 2026-12-19 (evening): owner asked to use ChatGPT instead of an API key: added the Codex provider.
+- 2026-12-19 (night): owner merged the ChatGPT option and asked for a daily run; scheduled on the Mac.
+- 2026-12-19 (night): added the local helper so the owner can start runs and see results from the JobRadar page; run lock.
