@@ -29,6 +29,7 @@ from .llm import LLMUnavailable, make_llm
 from .screen import Screening, screen
 from .tailor import TailorResult, best_possible, outreach, score_original, tailor, tool_overlap
 from .tracker import Tracker, make_tracker, now_ist
+from .triage import Estimates
 
 UA = "ai-job-application-agent/0.1 (+https://github.com/Ayush-Kmr/ai-job-application-agent)"
 
@@ -140,7 +141,18 @@ def run(settings: Settings, limit: int | None = None) -> Counter:
                            seen_urls={normalize_url(u) for u in seen_urls})
         stats["snapshot_jobs"] = len(snapshot)
         stats["fresh_relevant"] = len(jobs)
-        jobs = _closest_first(jobs, facts_text(profile, template), settings.min_score, client)
+        facts = facts_text(profile, template)
+        estimates = Estimates(settings.out_dir / "estimates.json", facts)
+        jobs = [j for j in jobs if not estimates.too_low(j, settings.min_match)]  # a weak match is not read again
+        jobs = _closest_first(jobs, facts, settings.min_score, client)
+        try:
+            estimates.add(jobs[: settings.max_estimate_per_run], llm)
+        except LLMUnavailable as exc:
+            stats["stopped_ai_unavailable"] = 1
+            log(f"    !! stopped: {exc}")
+            return stats
+        jobs = sorted((j for j in jobs if not estimates.too_low(j, settings.min_match)), key=lambda j: -estimates.rank(j))
+        stats["estimated_too_low"] = stats["fresh_relevant"] - len(jobs)
 
         for job in jobs[: min(settings.max_screen_per_run, limit or 10**6)]:
             screened = False
@@ -158,7 +170,7 @@ def run(settings: Settings, limit: int | None = None) -> Counter:
                     tracker.record("Rejected", _row(job, Status="match too low", Compat_Before=before.percent,
                                                     Notes=f"Her confirmed experience covers {match}%. Missing: {lacking or 'see the job'}"))
                     continue
-                s = screen(job, profile, llm, facts_text(profile, template))
+                s = screen(job, profile, llm, facts)
                 screened = True
                 stats[f"ai_{s.decision.lower()}"] += 1
                 log(f"[{s.decision} {s.score}] {job.company} - {job.title}")
