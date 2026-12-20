@@ -18,10 +18,12 @@ sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (
 - Personal data only in Actions secrets or git-ignored `private/`. Public run logs show counts only.
 
 - Every resume is scored before and after customizing (`agent/evaluate.py`) against one fixed requirement list, aiming
-  for 90%, one completely filled page (`agent/layout.py`), 7-12 points per job. Missing keywords go in only when the profile proves them. Don't loosen this to raise scores.
+  for 90%, one completely filled page (`agent/layout.py`), 7-10 points per job. Missing keywords go in only when the profile proves them. Don't loosen this to raise scores.
 - Resumes and results are never published to JobRadar (public site). The helper stays on 127.0.0.1 with its Origin and
   Host checks; don't loosen them.
 - Emphasise SAP only for jobs that ask for SAP.
+- The owner's full instructions (2026-12-20) are built in: role guide and writer rules in `tailor.py`, weights in
+  `evaluate.py` (KINDS), decisions and the 30-field job JSON in `run.py`. Never hold a resume back for training.
 
 ## Commands
 - Run on the Mac with ChatGPT: `uv run --env-file private/local.env python -m agent.run --limit 5`
@@ -41,8 +43,8 @@ sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (
 - [x] JobRadar section "Customized resumes" is live (`agent/serve.py`, port 8799, launchd agent
   `com.ayushkumar.job-agent-helper`, log `~/Library/Logs/job-agent-helper.log`)
 - [ ] Some Himalayas descriptions can't be read: those jobs get the base resume and no score
-- [ ] Honest scores are 45-67% because `experience_bank` is empty: the owner must supply real facts (test plans, test
-  cases, Spring, Docker...) before 90% is possible
+- [ ] `experience_bank` holds only what the candidate has really done. The owner first confirmed 16 facts, then said most
+  are still to be learned, so they were removed (2026-12-20). Add each one only once it is done; own builds start with "Project"
 - [ ] Owner reviews the first resumes
 
 ## Session log
@@ -59,3 +61,12 @@ sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (
 - 2026-12-20: owner approved; PR #4 merged, helper on, a real run started from the live JobRadar page worked.
 - 2026-12-20: owner asked for full pages, before/after scores, 90% target, no jobs in some cities (`excluded_locations` in
   the private profile). Added `layout.py` and checklist scoring (same resume used to vary by 8 points between checks).
+- 2026-12-20 (later): owner asked for more than 80%. The search now also takes junior tech titles without a JobRadar fit
+  score, up to 60 days old, ranks them by description and rejects those where the original resume is under 60%. The
+  scorer itself was not loosened.
+- 2026-12-20 (day): owner asked for 85-90%. Fixed: retries now see the previous version, the gate counts all confirmed
+  facts, provable keywords are never banned, the scorer knows today's date, SAP titles are searched. Built in the owner's
+  spec (weights, role guide, decisions, LinkedIn message, cover letter, JSON, PDF title). Unlearned skills stay out.
+- 2026-12-20 (afternoon): redid the sheet (13 resumes, best 82%). Added: a timed-out Codex call is stopped completely, and
+  an unverified skill named in the template ("cut manual testing effort") can't be turned into a claim. Long runs by hand
+  need `caffeinate -i`: the Mac went to sleep and froze one.

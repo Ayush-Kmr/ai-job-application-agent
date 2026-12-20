@@ -47,3 +47,13 @@ def test_excluded_locations_drop_only_jobs_with_no_other_place():
         (["Delhi NCR"], ["Noida", "Delhi NCR"], ["Noida", "Pune"], ["Delhi NCR", "Remote India"], ["Bengaluru"], []))]
     assert sorted(j.id for j in pick(snap, excluded_locations=["Delhi", "Noida"])) == ["2", "3", "4", "5"]
     assert len(pick(snap)) == 6
+
+
+def test_junior_titles_are_taken_without_a_fit_score():
+    def plain(id, title, years=None):
+        return {**{k: v for k, v in raw(id).items() if k != "cand"}, "title": title, "experience": {"min": years}}
+    snap = [plain("1", "Associate SDE", 0), plain("2", "QA Engineer"), plain("3", "Senior QA Engineer"),
+            plain("4", "Python Developer", 4), plain("5", "Nurse"), plain("6", "International Sales Developer"),
+            plain("7", "SAP Technical Consultant", 1), plain("8", "SAP ABAP Consultant", 5)]
+    assert sorted(j.id for j in pick(snap, max_years=2)) == ["1", "2", "7"]
+    assert pick(snap) == []

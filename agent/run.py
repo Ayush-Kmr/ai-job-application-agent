@@ -1,4 +1,4 @@
-"""One scheduled run: discover -> screen -> tailor and score -> one row per job in the tracker sheet.
+"""One scheduled run: discover -> read and rank -> score the original -> screen -> tailor -> one row per job.
 
     uv run python -m agent.run              # uses env settings
     uv run python -m agent.run --limit 2    # handle at most 2 jobs, handy for a first test
@@ -13,8 +13,9 @@ import fcntl
 import json
 import sys
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from datetime import timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -22,10 +23,11 @@ import httpx
 from .config import (SetupIncomplete, Settings, load_profile, load_resume_template, load_settings,
                      require_candidate_key)
 from .details import fetch_details
+from .evaluate import facts_text
 from .jobs import Job, fetch_snapshot, normalize_url, select_jobs
 from .llm import LLMUnavailable, make_llm
-from .screen import screen
-from .tailor import TailorResult, recruiter_email, tailor
+from .screen import Screening, screen
+from .tailor import TailorResult, best_possible, outreach, score_original, tailor, tool_overlap
 from .tracker import Tracker, make_tracker, now_ist
 
 UA = "ai-job-application-agent/0.1 (+https://github.com/Ayush-Kmr/ai-job-application-agent)"
@@ -52,6 +54,67 @@ def _resume_columns(t: TailorResult, tracker: Tracker) -> dict:
     return cols
 
 
+def _closest_first(jobs: list[Job], facts: str, min_score: int, client: httpx.Client) -> list[Job]:
+    """Read every description and put the jobs whose tools she has first; a new posting wins a close call.
+    Unreadable ones come last, and only when JobRadar already rated them a fit."""
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda j: fetch_details(j, client), jobs))
+    week_ago = datetime.now(timezone.utc) - timedelta(days=7)
+
+    def closeness(j: Job) -> float:
+        tools = tool_overlap(j.jd, facts)
+        abap = bool(tools) and all("abap" in text.lower() for text in (j.title + j.jd, facts))  # her first choice
+        return tools + 0.3 * abap + 0.1 * (j.posted_at > week_ago)
+
+    ranked = sorted(((closeness(j), j) for j in jobs if j.jd), key=lambda x: -x[0])
+    return [j for _, j in ranked] + [j for j in jobs if not j.jd and j.score >= min_score]
+
+
+def decide(s: Screening, t: TailorResult) -> str:
+    """STRONGLY_APPLY, APPLY or MANUAL_REVIEW; a job that gets this far is not a SKIP."""
+    if s.decision != "APPLY" or not t.after or t.after.percent < 65:
+        return "MANUAL_REVIEW"
+    return "STRONGLY_APPLY" if t.after.recommendation == "Strongly Apply" else "APPLY"
+
+
+def job_record(job: Job, profile: dict, s: Screening, t: TailorResult, mail: dict, decision: str) -> dict:
+    """Everything about one processed job, for other tools. Saved next to the resume, never published."""
+    b, a = t.before, t.after
+    said = {k: f"{score}%: {text}" for k, (score, text) in (a.categories if a else {}).items()}
+    return {
+        "candidate_name": f"{profile.get('first_name', '')} {profile.get('last_name', '')}".strip(),
+        "company_name": job.company, "job_title": job.title, "job_id": job.id, "job_url": job.apply_url,
+        "job_location": job.location, "role_category": s.role_category, "required_experience": s.required_experience,
+        "sap_required": s.sap_required, "original_compatibility_score": b.percent if b else None,
+        "customized_compatibility_score": a.percent if a else None,
+        "compatibility_improvement": a.percent - b.percent if a and b else None,
+        "verified_keyword_coverage": a.keyword_coverage if a else None, "compatibility_rating": a.rating if a else None,
+        "skills_assessment": said.get("skills", ""), "qualifications_assessment": said.get("qualifications", ""),
+        "experience_assessment": said.get("experience", ""), "shortlisting_potential": a.shortlisting if a else None,
+        "shortlisting_strengths": a.strengths if a else [],
+        "remaining_gaps": {"mandatory": a.missing(True), "preferred": a.missing(False)} if a else {},
+        "rejection_risks": a.gaps if a else [], "application_decision": decision, "decision_reason": s.reason,
+        "resume_latex": t.tex, "resume_pdf_filename": t.pdf_path.name, "pdf_page_count": t.pages,
+        "recruiter_email_subject": mail.get("subject", ""), "recruiter_email_body": mail.get("body", ""),
+        "linkedin_message": mail.get("linkedin", ""), "cover_letter": mail.get("cover_letter", ""),
+    }
+
+
+def finish_job(job: Job, profile: dict, s: Screening, t: TailorResult, mail: dict, target: int, tracker: Tracker) -> dict:
+    """Write the job's JSON, add the messages to its report, and return its row for the sheet."""
+    decision = decide(s, t)
+    t.pdf_path.with_suffix(".json").write_text(
+        json.dumps(job_record(job, profile, s, t, mail, decision), indent=2, ensure_ascii=False), encoding="utf-8")
+    if t.report_path and t.report_path.exists():
+        with t.report_path.open("a", encoding="utf-8") as fh:
+            fh.write(f"\n## Decision\n{decision}: {s.reason}\n\n## LinkedIn message\n{mail.get('linkedin') or 'none'}\n"
+                     f"\n## Cover letter\n{mail.get('cover_letter') or 'none'}\n")
+    return _row(job, Status=_status(t, target),
+                Notes=t.notes if s.decision == "APPLY" else f"Check first: {s.reason} | {t.notes}",
+                **{**_resume_columns(t, tracker), "Recommendation": decision.replace("_", " ").title()},
+                Recruiter_Email=f"Subject: {mail['subject']}\n\n{mail['body']}" if mail.get("body") else "")
+
+
 def _status(t: TailorResult, target: int) -> str:
     if not t.after:
         return "Not scored"
@@ -73,16 +136,29 @@ def run(settings: Settings, limit: int | None = None) -> Counter:
         seen_ids, seen_urls = tracker.seen()
         jobs = select_jobs(snapshot, candidate_key=settings.candidate_key, min_score=settings.min_score,
                            max_age_hours=settings.max_age_hours, regions=settings.regions, seen_ids=seen_ids,
-                           excluded_locations=profile.get("excluded_locations") or (),
+                           excluded_locations=profile.get("excluded_locations") or (), max_years=settings.max_years,
                            seen_urls={normalize_url(u) for u in seen_urls})
         stats["snapshot_jobs"] = len(snapshot)
         stats["fresh_relevant"] = len(jobs)
+        jobs = _closest_first(jobs, facts_text(profile, template), settings.min_score, client)
 
         for job in jobs[: min(settings.max_screen_per_run, limit or 10**6)]:
             screened = False
             try:
-                fetch_details(job, client)
-                s = screen(job, profile, llm)
+                scored = score_original(job, profile, template, llm)
+                before = scored[1]
+                match = before.percent if before else 100
+                if match < settings.min_match:  # the resume may leave out facts she has confirmed
+                    match = max(match, best_possible(job, profile, template, llm, scored[0]))
+                if match < settings.min_match:
+                    screened = True
+                    stats["match_too_low"] += 1
+                    log(f"[MATCH {match}%] {job.company} - {job.title}")
+                    lacking = ", ".join(r.text for r, m in before.checks if r.required and m == "none")[:300]
+                    tracker.record("Rejected", _row(job, Status="match too low", Compat_Before=before.percent,
+                                                    Notes=f"Her confirmed experience covers {match}%. Missing: {lacking or 'see the job'}"))
+                    continue
+                s = screen(job, profile, llm, facts_text(profile, template))
                 screened = True
                 stats[f"ai_{s.decision.lower()}"] += 1
                 log(f"[{s.decision} {s.score}] {job.company} - {job.title}")
@@ -90,11 +166,9 @@ def run(settings: Settings, limit: int | None = None) -> Counter:
                     tracker.record("Rejected", _row(job, Status="rejected by AI screen", Notes=s.reason))
                     continue
                 t = tailor(job, profile, template, llm, settings.out_dir / "resumes",
-                           target=settings.target_compatibility, max_pages=settings.max_resume_pages)
-                notes = t.notes if s.decision == "APPLY" else f"Check first: {s.reason} | {t.notes}"
-                tracker.record("To_Apply", _row(
-                    job, Status=_status(t, settings.target_compatibility), Notes=notes, **_resume_columns(t, tracker),
-                    Recruiter_Email=recruiter_email(job, profile, template, llm) if job.jd else ""))
+                           target=settings.target_compatibility, max_pages=settings.max_resume_pages, scored=scored)
+                mail = outreach(job, profile, template, llm) if job.jd else {}
+                tracker.record("To_Apply", finish_job(job, profile, s, t, mail, settings.target_compatibility, tracker))
                 stats["added_to_sheet"] += 1
                 stats["at_target"] += bool(t.after and t.after.percent >= settings.target_compatibility)
                 stats["resume_base" if t.used_fallback else "resume_customized"] += 1

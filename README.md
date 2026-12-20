@@ -11,25 +11,34 @@ agent never opens an application form, creates an account or submits anything. I
 
 OpenAI says not to use the ChatGPT sign-in for public repositories' CI, so it is never stored in GitHub.
 
-1. **Discover** – takes the fresh jobs (≤ 72 h old, fit score ≥ 75) that
+1. **Discover** – takes the open jobs (≤ 60 days old; rated a fit, or a junior technical title asking for at most 2 years) that
    [JobRadar India](https://ayush-kmr.github.io/jobradar-india-site/) already pulled from ~1,400 public company job
    boards and scored for the candidate. Jobs already in the sheet (same ID or same link) and jobs
    only in the profile's `excluded_locations` are skipped.
-2. **Screen** – the AI reads the real job description against the candidate's *verified* profile. Clear
+2. **Rank** – reads every description, puts the jobs whose tools the candidate has first, and scores the original
+   resume. If that is below 50%, everything in the profile and `experience_bank` is scored too; a job those facts cover
+   less than 50% of goes to `Rejected` with the missing must-haves.
+3. **Screen** – the AI reads the real job description against the candidate's *verified* profile. Clear
    mismatches (senior roles, 3+ years mandatory, non-tech, unverified must-have skills...) go to the `Rejected` tab.
-3. **Customize and score** – the job's requirements are listed once; the original and the rewritten resume are marked
-   against that same list, up to three rounds, aiming for 90%. The best honest version is kept, and its row says
+4. **Customize and score** – the job's requirements are listed once; the original and the rewritten resume are marked
+   against that same list, up to four rounds, aiming for 90%. The best honest version is kept, and its row says
    `To apply` (90% or more), `Below 90%` or `Not scored`. The page is then laid out so it is completely filled.
-4. **List** – one row per job in the `To_Apply` tab.
+5. **List** – one row per job in the `To_Apply` tab. Next to each resume: a report (with a LinkedIn message and a cover
+   letter draft) and, on the computer, a `.json` file with the whole assessment for other tools.
+
+The score weighs required skills 35%, experience 25%, duties 20%, qualifications 10%, and preferred skills and domain
+knowledge 10%; kinds a posting doesn't mention drop out.
 
 ## The sheet
 `To_Apply` has the company, title, job link, customized resume (PDF and LaTeX), compatibility before and after,
 keyword alignment, shortlisting potential (Low / Moderate / High / Very High), recommendation (Strongly Apply / Apply /
-Lower Priority), strengths, risks, keywords left out, a draft email to the recruiter and a link to the full report.
+Manual Review), strengths, risks, keywords left out, a draft email to the recruiter and a link to the full report.
 Change `Status` as you apply. Don't rename the tabs, reorder the columns or delete rows: that is how the agent
 remembers which jobs it has handled. Scores are AI estimates, not the company's ATS score.
 
 ## Honesty guards
+- `experience_bank` holds facts the candidate confirmed, each starting with the employer it belongs to (or "Place not
+  stated"). To raise a score, confirm more real facts there; nothing is made up to fill a gap.
 - Missing keywords are added only if the verified profile proves them; the rest are listed as not claimed.
 - A version is rejected if it changes the template's look or contact lines, adds a number, skill or claim that isn't
   verified, adds file/shell commands, or runs over one page. If every version fails, the approved resume is used.
@@ -101,7 +110,7 @@ The first run creates the folder **AI Job Applications** (with `Resumes/`) and t
 
 ### 4. Repo variables
 `CANDIDATE_KEY` (the candidate's key in the JobRadar snapshot, already set). Optional: `OPENAI_MODEL` (default
-`gpt-5-mini`), `MIN_SCORE` (75), `MAX_SCREEN_PER_RUN` (15, caps AI cost), `TARGET_COMPATIBILITY` (90),
+`gpt-5-mini`), `MIN_SCORE` (75), `MAX_SCREEN_PER_RUN` (15, caps AI cost), `TARGET_COMPATIBILITY` (90), `MIN_MATCH` (50), `MAX_YEARS` (2), `MAX_AGE_HOURS` (1440),
 `MAX_RESUME_PAGES` (1).
 
 ### 5. First run

@@ -14,14 +14,18 @@ Weights: technical skills 35, relevant projects 25, professional experience 15, 
 location 5, education 5.
 
 Decision rules:
-- "REJECT": a hard requirement fails (asks 3+ years mandatory, senior/lead/manager role, manual-testing-only,
-  non-technical, internship/contract/unpaid, application fee, location outside the candidate's preferences, or
-  only in excluded_locations, and not remote-friendly for India, needs a skill marked unverified/absent as MANDATORY), or score < 65.
-- "MANUAL_REVIEW": score 65-74, or a mandatory requirement cannot be judged from the text.
+- "REJECT": a clear mismatch only: 3+ years mandatory, senior/lead/manager role, manual-testing-only, non-technical,
+  internship/contract/unpaid, application fee, only in excluded_locations or outside India and not remote-friendly for
+  India, the role's core technology is one the candidate does not have, or score < 55.
+  Not a reason to reject: a missing preferred or secondary skill, a minimum of up to 2 years when the candidate has
+  over one, or a place in India outside preferred_locations (that only lowers the location score).
+- "MANUAL_REVIEW": score 55-74, or a mandatory requirement cannot be judged from the text.
 - "APPLY": score >= 75 and no hard requirement fails.
 
 Return JSON: {"decision": "APPLY|MANUAL_REVIEW|REJECT", "score": 0-100, "missing_must_haves": [str],
-"matched_skills": [str], "reason": "one sentence"}"""
+"matched_skills": [str], "reason": "one sentence",
+"role_category": "backend|full_stack|qa_automation|ai_engineering|data_engineering|product|sap|solutions|other",
+"required_experience": "as the job states it, or not stated", "sap_required": true or false}"""
 
 
 @dataclass
@@ -31,6 +35,9 @@ class Screening:
     reason: str
     missing_must_haves: list[str]
     matched_skills: list[str]
+    role_category: str = ""
+    required_experience: str = ""
+    sap_required: bool = False
 
 
 def profile_facts(profile: dict) -> str:
@@ -39,9 +46,9 @@ def profile_facts(profile: dict) -> str:
     return "\n".join(f"{k}: {profile[k]}" for k in keys if profile.get(k) not in (None, "", []))
 
 
-def screen(job: Job, profile: dict, llm: LLM) -> Screening:
+def screen(job: Job, profile: dict, llm: LLM, resume: str = "") -> Screening:
     user = (
-        f"<profile>\n{profile_facts(profile)}\n</profile>\n\n"
+        f"<profile>\n{profile_facts(profile)}\n{resume}\n</profile>\n\n"
         f"<job>\nTitle: {job.title}\nCompany: {job.company}\nLocation: {job.location}\n"
         f"Pre-filter notes: {'; '.join(job.why)}\n\n{job.jd or '(description unavailable; judge from title only)'}\n</job>"
     )
@@ -63,4 +70,7 @@ def screen(job: Job, profile: dict, llm: LLM) -> Screening:
         reason=str(out.get("reason", ""))[:300],
         missing_must_haves=[str(x) for x in out.get("missing_must_haves") or []][:8],
         matched_skills=[str(x) for x in out.get("matched_skills") or []][:12],
+        role_category=str(out.get("role_category") or "")[:40],
+        required_experience=str(out.get("required_experience") or "")[:80],
+        sap_required=out.get("sap_required") is True,
     )

@@ -3,9 +3,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from pypdf import PdfReader
 
 from agent.jobs import Job
-from agent.tailor import (CompileError, compile_tex, experience_points, for_tectonic, recruiter_email, tailor,
+from agent.tailor import (CompileError, compile_tex, experience_points, for_tectonic, invented_tech, label_pdf,
+                          outreach, tailor,
                           validate)
 
 from .conftest import FIXTURES, FakeLLM
@@ -80,6 +82,14 @@ def test_scores_before_and_after_and_writes_report(template, profile, tmp_path):
     assert res.pdf_path.with_suffix(".tex").read_text() == res.tex
 
 
+def test_keyword_found_in_the_facts_is_never_banned(template, profile, tmp_path):
+    profile["experience_bank"] = ["Example Corp: wrote test plans"]
+    llm = FakeLLM(REQS, scored(70, [{"keyword": "test plans", "evidence": ""}, {"keyword": "Zephyr", "evidence": ""}]),
+                  {"latex": with_points(template, 7)}, scored(95))
+    tailor(job(), profile, template, llm, tmp_path, compiler=one_page)
+    assert "<do_not_claim>Zephyr</do_not_claim>" in llm.calls[2][1]
+
+
 def test_evaluator_is_not_told_the_target(template, profile, tmp_path):
     llm = FakeLLM(REQS, scored(95), {"latex": with_points(template, 7)}, scored(95))
     tailor(job(), profile, template, llm, tmp_path, compiler=one_page)
@@ -87,23 +97,24 @@ def test_evaluator_is_not_told_the_target(template, profile, tmp_path):
 
 
 def test_keeps_best_honest_version_below_target(template, profile, tmp_path):
-    v = [with_points(template, n) for n in (7, 8, 9)]
-    llm = FakeLLM(REQS, scored(60), {"latex": v[0]}, scored(80), {"latex": v[1]}, scored(85), {"latex": v[2]}, scored(75))
+    v = [with_points(template, n) for n in (7, 8, 9, 10)]
+    llm = FakeLLM(REQS, scored(60), {"latex": v[0]}, scored(80), {"latex": v[1]}, scored(85), {"latex": v[2]}, scored(75),
+                  {"latex": v[3]}, scored(70))
     compiled = []
-    res = tailor(job(), profile, template, llm, tmp_path, compiler=lambda tex, out: compiled.append(tex) or 1)
+    res = tailor(job(), profile, template, llm, tmp_path, compiler=lambda tex, out: compiled.append(tex) or 1, target=90)
     assert res.tex == v[1] and res.after.percent == 85
     assert compiled[-1] == v[1]  # the PDF on disk is the version that was chosen
 
 
 def test_unsupported_claims_are_never_used(template, profile, tmp_path):
-    edits = [x for n in (7, 8, 9) for x in ({"latex": with_points(template, n)}, scored(100, claims=["Led a team"]))]
+    edits = [x for n in (7, 8, 9, 10) for x in ({"latex": with_points(template, n)}, scored(100, claims=["Led a team"]))]
     res = tailor(job(), profile, template, FakeLLM(REQS, scored(60), *edits), tmp_path, compiler=one_page)
     assert res.used_fallback and res.tex == template
 
 
 def test_missing_mandatory_requirement_never_reaches_target(template, profile, tmp_path):
     reqs = {"requirements": [*REQS["requirements"][:19], {"text": "Docker", "required": True}]}  # 19 of 21 = 90.5%
-    llm = FakeLLM(reqs, scored(60), *[x for n in (7, 8, 9) for x in ({"latex": with_points(template, n)}, scored(95))])
+    llm = FakeLLM(reqs, scored(60), *[x for n in (7, 8, 9, 10) for x in ({"latex": with_points(template, n)}, scored(95))])
     res = tailor(job(), profile, template, llm, tmp_path, compiler=one_page)
     assert res.after.percent == 89
 
@@ -115,20 +126,20 @@ def test_posting_without_requirements_is_not_scored(template, profile, tmp_path)
 
 
 def test_thin_job_gets_another_round_then_is_accepted(template, profile, tmp_path):
-    llm = FakeLLM(REQS, scored(60), *[{"latex": good_edit(template)}, scored(95)] * 3)
+    llm = FakeLLM(REQS, scored(60), *[{"latex": good_edit(template)}, scored(95)] * 4)
     res = tailor(job(), profile, template, llm, tmp_path, compiler=one_page)
     assert "under 7 points" in llm.calls[4][1] and res.after.percent == 95 and "add more real facts" in res.notes
 
 
 def test_point_counts(template):
-    assert experience_points(with_points(template, 12)) == [12]
+    assert experience_points(with_points(template, 10)) == [10]
     macros = ("\\begin{document}\\section{Work Experience}\\resumeItemListStart\\resumeItem{a}\\resumeItem{b}"
               "\\resumeItemListEnd\\section{Projects}\\begin{itemize}\\item x\\end{itemize}")
     assert experience_points(macros) == [2]
 
 
 def test_too_many_points_and_unproven_keyword_rejected(template, profile):
-    assert any("more than 12" in p for p in validate(template, with_points(template, 13), profile))
+    assert any("more than 10" in p for p in validate(template, with_points(template, 11), profile))
     tex = template.replace("Postman.", "Postman and Zephyr.")
     assert any("no proof" in p for p in validate(template, tex, profile, banned=["Zephyr"]))
 
@@ -145,12 +156,18 @@ def test_rejected_edit_is_explained_to_the_writer(template, profile, tmp_path):
     llm = FakeLLM(REQS, scored(60), bad, {"latex": with_points(template, 7)}, scored(95))
     res = tailor(job(), profile, template, llm, tmp_path, compiler=one_page)
     assert not res.used_fallback and "attempt 2" in res.notes
-    assert "999" in llm.calls[3][1] and "rejected" in llm.calls[3][1]
+    assert "Automated 999" in llm.calls[3][1] and "rejected" in llm.calls[3][1]  # it sees its own last version
+
+
+def test_years_of_experience_may_be_stated(template, profile):
+    tex = template.replace("Wrote SQL checks", "In 1.7 years, wrote SQL checks")
+    assert validate(template, tex, {**profile, "years_experience": ""})
+    assert validate(template, tex, {**profile, "years_experience": "1.7"}) == []
 
 
 def test_too_many_pages_then_fallback(template, profile, tmp_path):
-    llm = FakeLLM(REQS, scored(60), *[{"latex": with_points(template, 7)}] * 3)
-    pages = iter([3, 3, 3, 1])
+    llm = FakeLLM(REQS, scored(60), *[{"latex": with_points(template, 7)}] * 4)
+    pages = iter([3, 3, 3, 3, 1])
     res = tailor(job(), profile, template, llm, tmp_path, compiler=lambda tex, out: next(pages))
     assert res.used_fallback and res.tex == template and "1 page(s)" in res.notes
 
@@ -160,7 +177,7 @@ def test_compile_error_feedback(template, profile, tmp_path):
         if tex != template:
             raise CompileError("! Misplaced alignment tab character &.")
         return 1
-    llm = FakeLLM(REQS, scored(60), *[{"latex": good_edit(template)}] * 3)
+    llm = FakeLLM(REQS, scored(60), *[{"latex": good_edit(template)}] * 4)
     res = tailor(job(), profile, template, llm, tmp_path, compiler=compiler)
     assert res.used_fallback and "alignment" in llm.calls[3][1]
 
@@ -170,10 +187,17 @@ def test_no_description_uses_base_resume_without_ai(template, profile, tmp_path)
     assert res.used_fallback and res.after is None and res.tex == template and "could not be read" in res.notes
 
 
-def test_recruiter_email_signs_and_rejects_unverified_skills(template, profile):
-    ok = recruiter_email(job(), profile, template, FakeLLM({"subject": "SDET", "body": "I automate APIs in Java."}))
-    assert ok.startswith("Subject: SDET") and ok.endswith(profile["linkedin"]) and "Jane Doe" in ok
-    assert recruiter_email(job(), profile, template, FakeLLM({"subject": "SDET", "body": "I run Kubernetes."})) == ""
+def test_outreach_signs_and_drops_unverified_skills(template, profile):
+    ok = outreach(job(), profile, template, FakeLLM({"subject": "SDET", "body": "I automate APIs in Java.",
+                                                     "linkedin": "I run Kubernetes.", "cover_letter": "I use Java."}))
+    assert ok["subject"] == "SDET" and "Jane Doe" in ok["body"] and "Job link: https://x" in ok["body"]
+    assert ok["body"].endswith(profile["linkedin"]) and ok["linkedin"] == "" and ok["cover_letter"] == "I use Java."
+    assert outreach(job(), profile, template, FakeLLM({"subject": "SDET", "body": "I run Kubernetes."}))["body"] == ""
+
+
+def test_official_title_must_stay(template, profile):
+    tex = template.replace(profile["designation"], "SDET")
+    assert any("designation" in p for p in validate(template, tex, profile))
 
 
 def test_pdftex_only_lines_are_dropped_for_tectonic():
@@ -189,3 +213,23 @@ def test_pdftex_only_lines_are_dropped_for_tectonic():
 def test_sample_templates_compile_to_one_page(name, tmp_path):
     assert compile_tex((FIXTURES / name).read_text(), tmp_path / "r.pdf") == 1
     assert (tmp_path / "r.pdf").stat().st_size > 1000
+
+
+@pytest.mark.latex
+@pytest.mark.skipif(not shutil.which("tectonic"), reason="tectonic not installed")
+def test_pdf_text_reads_like_an_ats_needs_it(template, profile, tmp_path):
+    profile["email"] = "official.finder@example.com"
+    tex = template.replace("jane.doe@example.com", profile["email"]).replace("Wrote SQL checks", "Wrote efficient SQL checks")
+    compile_tex(tex, tmp_path / "r.pdf")
+    assert label_pdf(tmp_path / "r.pdf", profile, job())
+    reader = PdfReader(str(tmp_path / "r.pdf"))
+    text = reader.pages[0].extract_text()
+    assert profile["email"] in text and "efficient" in text and reader.metadata.title == "Jane Doe - SDET"
+
+
+def test_naming_an_unverified_skill_is_not_claiming_it(template, profile):
+    profile["unverified_skills"] = ["Manual testing"]
+    base = template.replace("Wrote SQL checks", "Cut manual\ntesting effort with SQL checks")
+    assert validate(base, base.replace("Cut manual\ntesting", "Reduced manual testing"), profile) == []
+    assert any("not verified" in p for p in validate(base, base.replace("Postman.", "Postman and manual testing."), profile))
+    assert invented_tech("manual testing", base, profile, keyword=True) == ["Manual testing"]

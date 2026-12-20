@@ -1,4 +1,5 @@
 """A whole run with fakes: what lands in the sheet, and that nothing is lost when one job fails."""
+import json
 from dataclasses import replace
 
 import agent.run as run_module
@@ -12,7 +13,7 @@ from agent.tracker import LocalTracker
 from .test_tailor import job
 
 
-def do_run(monkeypatch, tmp_path, profile, template, jobs, screens, tailor):
+def do_run(monkeypatch, tmp_path, profile, template, jobs, screens, tailor, original=70, possible=0):
     tracker = LocalTracker(tmp_path)
     screens = iter(screens)
 
@@ -25,8 +26,8 @@ def do_run(monkeypatch, tmp_path, profile, template, jobs, screens, tailor):
     for name, value in {
         "load_profile": lambda: profile, "load_resume_template": lambda: template, "make_tracker": lambda *a: tracker,
         "make_llm": lambda *a: None, "fetch_snapshot": lambda *a: [], "select_jobs": lambda *a, **k: jobs,
-        "fetch_details": lambda *a: None, "screen": screen, "tailor": tailor,
-        "recruiter_email": lambda *a: "Subject: hi",
+        "fetch_details": lambda *a: None, "best_possible": lambda *a: possible, "score_original": lambda *a: ([], Compatibility(original)), "screen": screen, "tailor": tailor,
+        "outreach": lambda *a: {"subject": "hi", "body": "Hello", "linkedin": "Hi there", "cover_letter": "Dear team"},
     }.items():
         monkeypatch.setattr(run_module, name, value)
     stats = run_module.run(replace(load_settings(), candidate_key="x", out_dir=tmp_path))
@@ -35,7 +36,7 @@ def do_run(monkeypatch, tmp_path, profile, template, jobs, screens, tailor):
 
 def test_sheet_rows(monkeypatch, tmp_path, profile, template):
     result = TailorResult(tmp_path / "r.pdf", template, False, "notes", Compatibility(60),
-                          Compatibility(82, strengths=["Java"], gaps=["Spring"], not_claimed=["Docker"]), tmp_path / "r.md")
+                          Compatibility(72, strengths=["Java"], gaps=["Spring"], not_claimed=["Docker"]), tmp_path / "r.md")
     screens = [Screening("APPLY", 90, "fits", [], []), Screening("REJECT", 20, "5+ years", [], []),
                Screening("MANUAL_REVIEW", 70, "shift work", [], []), RuntimeError("OpenAI down")]
     stats, tracker = do_run(monkeypatch, tmp_path, profile, template, [job(id=str(i)) for i in range(4)], screens,
@@ -44,7 +45,11 @@ def test_sheet_rows(monkeypatch, tmp_path, profile, template):
     assert [r["Job_ID"] for r in rows] == ["0", "2"] and stats["added_to_sheet"] == 2
     assert rows[0]["Company"] == "Acme & Co" and rows[0]["Job_Link"] == "https://x"
     assert rows[0]["Resume_PDF"].endswith("r.pdf") and rows[0]["Resume_LaTeX"].endswith("r.tex")
-    assert (rows[0]["Compat_After"], rows[0]["Improvement"], rows[0]["Recommendation"]) == ("82", "22", "Apply")
+    assert (rows[0]["Compat_After"], rows[0]["Improvement"], rows[0]["Recommendation"]) == ("72", "12", "Apply")
+    saved = json.loads((tmp_path / "r.json").read_text())
+    assert saved["application_decision"] == "MANUAL_REVIEW" and saved["linkedin_message"] == "Hi there"  # the last job
+    assert saved["customized_compatibility_score"] == 72 and len(saved) == 30
+    assert rows[0]["Recruiter_Email"].startswith("Subject: hi")
     assert rows[0]["Status"] == "Below 90%" and stats["at_target"] == 0
     assert "Check first: shift work" in rows[1]["Notes"]
     assert [r["Job_ID"] for r in tracker._rows("Rejected")] == ["1"]
@@ -65,3 +70,26 @@ def test_job_link_is_kept_when_tailoring_fails(monkeypatch, tmp_path, profile, t
     _, tracker = do_run(monkeypatch, tmp_path, profile, template, [job()], [Screening("APPLY", 90, "", [], [])], boom)
     row = tracker._rows("To_Apply")[0]
     assert row["Job_Link"] == "https://x" and row["Status"] == "No resume"
+
+
+def test_far_off_jobs_are_rejected_before_any_rewriting(monkeypatch, tmp_path, profile, template):
+    stats, tracker = do_run(monkeypatch, tmp_path, profile, template, [job()], [], None, original=45)
+    row = tracker._rows("Rejected")[0]
+    assert stats["match_too_low"] == 1 and "covers 45%" in row["Notes"] and not tracker._rows("To_Apply")
+
+
+def test_confirmed_facts_count_even_when_the_old_resume_leaves_them_out(monkeypatch, tmp_path, profile, template):
+    result = TailorResult(tmp_path / "r.pdf", template, False, "notes")
+    stats, _ = do_run(monkeypatch, tmp_path, profile, template, [job()], [Screening("APPLY", 90, "", [], [])],
+                      lambda *a, **k: result, original=45, possible=88)
+    assert stats["added_to_sheet"] == 1 and not stats["match_too_low"]
+
+
+def test_closest_descriptions_come_first(monkeypatch):
+    far, near = job(id="far", jd="Kafka, Spark, Scala and Java"), job(id="near", jd="Java, Selenium and SQL")
+    unread, unread_fit = job(id="unread", jd="", score=0), job(id="fit", jd="", score=90)
+    monkeypatch.setattr(run_module, "fetch_details", lambda *a: None)
+    order = run_module._closest_first([unread, far, unread_fit, near], "Java Selenium SQL", 75, None)
+    assert [j.id for j in order] == ["near", "far", "fit"]
+    sap = job(id="sap", jd="SAP ABAP, HANA, Fiori and Java")
+    assert run_module._closest_first([near, sap], "Java Selenium SQL SAP ABAP", 75, None)[0].id == "sap"
