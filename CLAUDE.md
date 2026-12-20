@@ -22,6 +22,8 @@ sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (
 - Resumes and results are never published to JobRadar (public site). The helper stays on 127.0.0.1 with its Origin and
   Host checks; don't loosen them.
 - Emphasise SAP only for jobs that ask for SAP.
+- A run first estimates up to 200 new jobs, ten per AI call (`agent/triage.py`, saved in `OUT_DIR/estimates.json`), then fully
+  works on the best 25, three at a time. Estimates only order and leave out jobs; they are never shown as scores.
 - The owner's full instructions (2026-12-20) are built in: role guide and writer rules in `tailor.py`, weights in
   `evaluate.py` (KINDS), decisions and the 30-field job JSON in `run.py`. Never hold a resume back for training.
 
@@ -73,3 +75,7 @@ sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (
 - 2026-12-20 (14:30): owner asked for recruiter emails that sound human: new message writer with a stock-phrase check, and
   retries are told which matches the original showed better. Owner also asked for one scheduled run a day, in the morning:
   the GitHub schedule here is now 09:30 IST like the Mac's, and JobRadar publishes once a night before it.
+- 2026-12-21: owner asked to retest everything, better resumes and emails, and more jobs. Added the quick estimate (45 jobs
+  with known scores: correlation 0.79, about 6 points low), three jobs at once, more job titles, wording checks (weak or
+  repeated verbs get one more round), messages that must use the exact job title and only known numbers. Fixed: two
+  postings with the same company and title overwrote each other's resume; soft skills no longer force a manual review.

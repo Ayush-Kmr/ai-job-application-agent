@@ -12,6 +12,7 @@ import argparse
 import fcntl
 import json
 import sys
+import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -124,7 +125,7 @@ def _status(t: TailorResult, target: int) -> str:
 
 def run(settings: Settings, limit: int | None = None) -> Counter:
     stats: Counter = Counter()
-    log = print if settings.log_details else (lambda msg: None)
+    log = (lambda msg: print(msg, flush=True)) if settings.log_details else (lambda msg: None)
 
     require_candidate_key(settings)
     profile = load_profile()
@@ -153,8 +154,21 @@ def run(settings: Settings, limit: int | None = None) -> Counter:
             return stats
         jobs = sorted((j for j in jobs if not estimates.too_low(j, settings.min_match)), key=lambda j: -estimates.rank(j))
         stats["estimated_too_low"] = stats["fresh_relevant"] - len(jobs)
+        jobs = list({(j.company.lower(), j.title.lower()): j for j in reversed(jobs)}.values())[::-1]  # one per same posting
 
-        for job in jobs[: min(settings.max_screen_per_run, limit or 10**6)]:
+        stop, writing = threading.Event(), threading.Lock()
+
+        def record(tab: str, row: dict) -> None:
+            with writing:
+                tracker.record(tab, row)
+
+        def count(what: str, n: int = 1) -> None:
+            with writing:
+                stats[what] += n
+
+        def handle(job: Job) -> None:
+            if stop.is_set():  # the AI is at its limit: the rest wait for the next run
+                return
             screened = False
             try:
                 scored = score_original(job, profile, template, llm)
@@ -164,42 +178,47 @@ def run(settings: Settings, limit: int | None = None) -> Counter:
                     match = max(match, best_possible(job, profile, template, llm, scored[0]))
                 if match < settings.min_match:
                     screened = True
-                    stats["match_too_low"] += 1
+                    count("match_too_low")
                     log(f"[MATCH {match}%] {job.company} - {job.title}")
                     lacking = ", ".join(r.text for r, m in before.checks if r.required and m == "none")[:300]
-                    tracker.record("Rejected", _row(job, Status="match too low", Compat_Before=before.percent,
-                                                    Notes=f"Her confirmed experience covers {match}%. Missing: {lacking or 'see the job'}"))
-                    continue
+                    record("Rejected", _row(job, Status="match too low", Compat_Before=before.percent,
+                                           Notes=f"Her confirmed experience covers {match}%. Missing: {lacking or 'see the job'}"))
+                    return
                 s = screen(job, profile, llm, facts)
                 screened = True
-                stats[f"ai_{s.decision.lower()}"] += 1
+                count(f"ai_{s.decision.lower()}")
                 log(f"[{s.decision} {s.score}] {job.company} - {job.title}")
                 if s.decision == "REJECT":
-                    tracker.record("Rejected", _row(job, Status="rejected by AI screen", Notes=s.reason))
-                    continue
+                    record("Rejected", _row(job, Status="rejected by AI screen", Notes=s.reason))
+                    return
                 t = tailor(job, profile, template, llm, settings.out_dir / "resumes",
                            target=settings.target_compatibility, max_pages=settings.max_resume_pages, scored=scored)
                 mail = outreach(job, profile, template, llm) if job.jd else {}
-                tracker.record("To_Apply", finish_job(job, profile, s, t, mail, settings.target_compatibility, tracker))
-                stats["added_to_sheet"] += 1
-                stats["at_target"] += bool(t.after and t.after.percent >= settings.target_compatibility)
-                stats["resume_base" if t.used_fallback else "resume_customized"] += 1
+                with writing:  # also covers uploads: the Google client can't be shared by threads
+                    tracker.record("To_Apply", finish_job(job, profile, s, t, mail, settings.target_compatibility, tracker))
+                count("added_to_sheet")
+                count("at_target", bool(t.after and t.after.percent >= settings.target_compatibility))
+                count("resume_base" if t.used_fallback else "resume_customized")
             except SetupIncomplete:
                 raise
             except LLMUnavailable as exc:  # nothing is logged for this job, so the next run picks it up
                 stats["stopped_ai_unavailable"] = 1
                 log(f"    !! stopped: {exc}")
-                break
+                stop.set()
+                return
             except Exception as exc:  # one bad job must not stop the run
-                stats["errors"] += 1
+                count("errors")
                 log(f"    !! {type(exc).__name__}: {exc}")
                 if not screened:
-                    continue  # e.g. OpenAI unreachable: leave it unlogged so the next run retries it
+                    return  # e.g. OpenAI unreachable: leave it unlogged so the next run retries it
                 try:
-                    tracker.record("To_Apply", _row(job, Status="No resume",
-                                                    Notes=f"agent error ({type(exc).__name__}): use the base resume"))
+                    record("To_Apply", _row(job, Status="No resume",
+                                             Notes=f"agent error ({type(exc).__name__}): use the base resume"))
                 except Exception:
                     pass
+
+        with ThreadPoolExecutor(settings.parallel_jobs) as pool:
+            list(pool.map(handle, jobs[: min(settings.max_screen_per_run, limit or 10**6)]))
     return stats
 
 

@@ -16,6 +16,7 @@ If no version passes, the untouched template is used, so a job never goes out wi
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -252,6 +253,15 @@ def pdf_name(profile: dict, job: Job) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "_", raw).strip("_")[:90] + ".pdf"
 
 
+def own_path(pdf: Path, job: Job) -> Path:
+    """Another posting with the same company and title keeps its resume: this one gets a name of its own."""
+    try:
+        taken = json.loads(pdf.with_suffix(".json").read_text(encoding="utf-8")).get("job_id") != job.id
+    except (OSError, ValueError):
+        taken = False
+    return pdf.with_name(f"{pdf.stem}_{re.sub(r'[^A-Za-z0-9]', '', job.id)[:6]}.pdf") if taken else pdf
+
+
 # What to lead with per sort of role, when she has it. From the owner's instructions.
 ROLE_GUIDE = """backend: Java, Python, REST APIs, SQL, relational databases, OOP, business logic, debugging, algorithms, integrations, Git, CI/CD
 full stack: JavaScript, backend services, Java, Python, APIs, databases, application workflows, debugging, delivery
@@ -348,7 +358,7 @@ def tailor(job: Job, profile: dict, template: str, llm: LLM, out_dir: Path, comp
            target: int = 90, max_pages: int = 1,
            scored: tuple[list[Requirement], Compatibility | None] | None = None) -> TailorResult:
     """`scored` is score_original()'s answer, when the caller already has it."""
-    out_pdf = out_dir / pdf_name(profile, job)
+    out_pdf = own_path(out_dir / pdf_name(profile, job), job)
     facts = facts_text(profile, template)
 
     def finish(tex: str, fallback: bool, notes: str, before=None, after=None) -> TailorResult:
@@ -485,9 +495,10 @@ def _plain(text: str) -> str:
 
 
 def job_name(title: str) -> str:
-    """The title without its extras ("QA Engineer | Offshore" is "QA Engineer"), never cut down to a single word."""
-    name = ""
-    for part in re.split(r"(\s+[|\u2013\u2014-]\s+|\s*[(,:]\s*)", title.strip()):
+    """The title without its extras ("QA Engineer | Offshore" is "QA Engineer"), never cut down to a single word. A short
+    "Software Engineer, New Grad" stays whole: a company can have many software engineer jobs."""
+    name, extras = "", r"(\s*[|(]\s*)" if len(title) <= 40 else r"(\s+[|\u2013\u2014-]\s+|\s*[(,:]\s*)"
+    for part in re.split(extras, title.strip()):
         if len(_plain(name).split()) >= 2:
             break
         name += part

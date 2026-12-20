@@ -7,7 +7,7 @@ from pypdf import PdfReader
 
 from agent.evaluate import Compatibility, Requirement
 from agent.jobs import Job
-from agent.tailor import (CompileError, _feedback, job_name, style_issues, compile_tex, experience_points, for_tectonic, invented_tech, label_pdf,
+from agent.tailor import (CompileError, _feedback, job_name, own_path, style_issues, compile_tex, experience_points, for_tectonic, invented_tech, label_pdf,
                           outreach, tailor,
                           validate)
 
@@ -218,9 +218,17 @@ def test_messages_name_the_job_and_use_only_known_numbers(template, profile):
 
 def test_job_names():
     for title, name in {"QA Engineer | Offshore": "QA Engineer", "QA - ATP": "QA - ATP", "SDET": "SDET",
+                        "Software Engineer, New Grad": "Software Engineer, New Grad", "SDE1 - Quality": "SDE1 - Quality",
                         "SDE - Customer Engineering | Automation (Selenium)": "SDE - Customer Engineering",
-                        "Graduate Software Engineer, Open Source": "Graduate Software Engineer"}.items():
+                        "Graduate Software Engineer, Open Source and Linux": "Graduate Software Engineer"}.items():
         assert job_name(title) == name
+
+
+def test_another_job_never_overwrites_a_resume(tmp_path):
+    pdf = tmp_path / "r.pdf"
+    assert own_path(pdf, job(id="a")) == pdf
+    pdf.with_suffix(".json").write_text('{"job_id": "a"}')
+    assert own_path(pdf, job(id="a")) == pdf and own_path(pdf, job(id="b-1")).name == "r_b1.pdf"
 
 
 def test_weak_wording_gets_exactly_one_more_round(template, profile, tmp_path):

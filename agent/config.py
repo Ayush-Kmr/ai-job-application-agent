@@ -42,6 +42,7 @@ class Settings:
     max_age_hours: int
     max_estimate_per_run: int  # jobs given a quick estimate per run, ten per AI call
     max_screen_per_run: int  # jobs fully scored and written per run (cost cap)
+    parallel_jobs: int  # jobs worked on at the same time
     target_compatibility: int  # rewriting stops once a resume honestly scores this
     min_match: int  # skip a job when everything she has confirmed covers less of it than this
     max_years: int  # most experience a job may ask for
@@ -63,6 +64,7 @@ def load_settings() -> Settings:
         max_age_hours=_int("MAX_AGE_HOURS", 60 * 24),
         max_estimate_per_run=_int("MAX_ESTIMATE_PER_RUN", 200),
         max_screen_per_run=_int("MAX_SCREEN_PER_RUN", 25),
+        parallel_jobs=max(1, _int("PARALLEL_JOBS", 3)),
         target_compatibility=_int("TARGET_COMPATIBILITY", 90),
         min_match=_int("MIN_MATCH", 50),
         max_years=_int("MAX_YEARS", 2),

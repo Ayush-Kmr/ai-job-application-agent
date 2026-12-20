@@ -55,7 +55,7 @@ def test_focus_keeps_the_requirements():
 
 
 def test_run_starts_with_the_best_estimate_and_leaves_out_weak_ones(monkeypatch, tmp_path, profile, template):
-    jobs = [job(id="weak"), job(id="ok"), job(id="best"), job(id="senior")]
+    jobs = [job(id=i, title=f"SDET {i}") for i in ("weak", "ok", "best", "senior")]
     llm = FakeLLM(marks((20, ""), (60, ""), (90, ""), (95, "5+ years")))
     result = TailorResult(tmp_path / "r.pdf", template, False, "notes")
     stats, tracker = do_run(monkeypatch, tmp_path, profile, template, jobs, [Screening("APPLY", 90, "", [], [])] * 2,
