@@ -4,12 +4,15 @@ Read this first in every session; update **Status** and **Session log** before f
 This repo is PUBLIC: never write names, emails, phone numbers, CTC, resume text, sheet links or keys here.
 
 ## What it is
-GitHub Actions (`.github/workflows/apply.yml`, once a day, 09:30 IST) runs `python -m agent.run`:
-JobRadar snapshot -> select -> fetch job description -> OpenAI screen -> score + customize LaTeX resume -> one row per
-job in the Google Sheet. The owner applies by hand from the sheet. Setup steps are in `README.md`.
+`python -m agent.run`: JobRadar snapshot -> pick junior tech jobs -> read descriptions -> quick estimate, ten jobs per AI
+call (`triage.py`) -> for the best 25, three at a time: list the job's requirements and score the original resume
+(`evaluate.py`) -> AI screen (`screen.py`) -> rewrite the LaTeX resume until it scores 90% or the real facts run out
+(`tailor.py`, `layout.py`) -> recruiter email, LinkedIn note, cover letter -> one row per job, plus a .pdf, .tex, .md
+report and 30-field .json beside each resume. The owner applies by hand.
 
-It also runs on the owner's Mac with their ChatGPT plan through the Codex CLI (`LLM_PROVIDER=codex`), no API key; the
-sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (git-ignored).
+It really runs on the owner's Mac, daily at 09:30, with their ChatGPT plan through the Codex CLI (`LLM_PROVIDER=codex`),
+no API key; the sheet is `To_Apply.csv` / `Rejected.csv` in `OUT_DIR`, settings in `private/local.env` (git-ignored).
+The GitHub copy (`.github/workflows/apply.yml`, 09:30 IST) needs `OPENAI_API_KEY` and does nothing without it.
 
 ## Rules
 - Never put the Codex/ChatGPT sign-in (`~/.codex/auth.json`) in GitHub: OpenAI rules it out for public repos.
@@ -22,6 +25,11 @@ sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (
 - Resumes and results are never published to JobRadar (public site). The helper stays on 127.0.0.1 with its Origin and
   Host checks; don't loosen them.
 - Emphasise SAP only for jobs that ask for SAP.
+- Messages: plain human voice, open with one real story, end with a question, name the exact job title (`job_name`), no
+  stock phrases, no number or skill missing from her confirmed facts, never salary. A draft that breaks this gets one
+  rewrite; one still claiming something unconfirmed is left empty.
+- One resume per posting: same company and title is handled once per run, and another job never overwrites a file
+  (`own_path`).
 - A run first estimates up to 200 new jobs, ten per AI call (`agent/triage.py`, saved in `OUT_DIR/estimates.json`), then fully
   works on the best 25, three at a time. Estimates only order and leave out jobs; they are never shown as scores.
 - The owner's full instructions (2026-12-20) are built in: role guide and writer rules in `tailor.py`, weights in
@@ -33,21 +41,29 @@ sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (
 - Leak check before every push: `uv run pytest -q tests/test_no_personal_data.py`
 - Store profile + resume secrets: `uv run python scripts/pack_secrets.py`
 - Google sign-in: `uv run python scripts/google_auth.py <client_secret.json>`
+- Long runs by hand: prefix `caffeinate -i` (a sleeping Mac froze a run). Output goes to a file only at the end unless
+  printed with flush.
+- Estimates are kept in `OUT_DIR/estimates.json` and redone automatically when the profile or resume changes.
 - Trial run: `gh workflow run apply.yml -R Ayush-Kmr/ai-job-application-agent -f limit=3`
 - Check stored profile + resume: same command with `-f check_only=true`
 
-## Status (2026-12-19)
-- [x] `PROFILE_JSON_B64` and `RESUME_TEX_B64` (from the owner's ChatGPT chat)
-- [x] Works on the Mac with the ChatGPT plan (no key, no Google setup)
-- [ ] Optional, only for GitHub runs: `OPENAI_API_KEY` and `GOOGLE_OAUTH_JSON`; without them those runs do nothing
-- [x] Daily at 09:30 on the Mac: launchd agent `com.ayushkumar.job-agent` runs `scripts/run_daily.sh`, log in
-  `~/Library/Logs/job-agent.log`. Stop it: `launchctl bootout gui/$(id -u)/com.ayushkumar.job-agent`
-- [x] JobRadar section "Customized resumes" is live (`agent/serve.py`, port 8799, launchd agent
+## Status (2026-12-21)
+- [x] Works on the Mac with the ChatGPT plan: launchd agent `com.ayushkumar.job-agent` runs `scripts/run_daily.sh` at
+  09:30, log in `~/Library/Logs/job-agent.log`. Stop it: `launchctl bootout gui/$(id -u)/com.ayushkumar.job-agent`.
+  The Mac must be awake at 09:30.
+- [x] JobRadar tab "Customized resumes" is live (`agent/serve.py`, port 8799, launchd agent
   `com.ayushkumar.job-agent-helper`, log `~/Library/Logs/job-agent-helper.log`)
-- [ ] Some Himalayas descriptions can't be read: those jobs get the base resume and no score
-- [ ] `experience_bank` holds only what the candidate has really done. The owner first confirmed 16 facts, then said most
-  are still to be learned, so they were removed (2026-12-20). Add each one only once it is done; own builds start with "Project"
-- [ ] Owner reviews the first resumes
+- [x] Merged: PR #6 (owner's spec, scoring), #7 (human messages, once-a-day schedule), #8 (estimates, three at once,
+  wording checks, exact titles). 95 tests pass.
+- [x] Sheet: 29 jobs to apply, best 87% (a QA job); 3 marked Strongly Apply. No job reached 90%: the gaps are skills she
+  hasn't done yet (test case writing, manual testing, cloud, lab or domain systems). Backups beside `OUT_DIR`, dated.
+- [ ] Owner to confirm with the candidate: has she written or run test cases, or tested by hand, at her current job? Is
+  "checked data with SQL" and "functional testing" there true? Several resumes and emails say the last two.
+- [ ] Check after 2026-12-21 09:30: the first scheduled run with the new code (log above): how many jobs, any errors.
+- [ ] Some Himalayas descriptions can't be read: those jobs get the base resume and no score.
+- [ ] `experience_bank` holds only what the candidate has really done; most of the 16 facts confirmed on 2026-12-20 were
+  later said to be still to learn and were removed. Add each one only once it is done; own builds start with "Project".
+- [ ] Optional, only for GitHub runs: `OPENAI_API_KEY` and `GOOGLE_OAUTH_JSON`.
 
 ## Session log
 - 2026-12-18: built the agent, published the repo, schedule on, dry run on.
@@ -79,3 +95,5 @@ sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (
   with known scores: correlation 0.79, about 6 points low), three jobs at once, more job titles, wording checks (weak or
   repeated verbs get one more round), messages that must use the exact job title and only known numbers. Fixed: two
   postings with the same company and title overwrote each other's resume; soft skills no longer force a manual review.
+- 2026-12-21 (01:00-01:50): live runs on real jobs: 12 jobs in 19 minutes (was over 5 minutes a job), 11 added; every
+  new resume one page, readable, honest; messages checked one by one. Owner approved: PR #8 merged.
