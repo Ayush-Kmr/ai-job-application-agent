@@ -30,3 +30,16 @@ def test_percentage_is_computed_from_proven_matches():
     made_up = {"id": 3, "match": "full", "quote": "built Go services"}
     assert score_checks(REQS, [full, made_up, {"id": 2, "match": "full"}], resume)[0] == 50
     assert score_checks(REQS, None, resume)[0] == 0
+
+
+def test_owner_weights_per_kind_of_requirement():
+    reqs = [Requirement("Java", True, "skill"), Requirement("Build APIs", False, "duty"), Requirement("Go", False, "preferred")]
+    java = [{"id": 1, "match": "full", "quote": "java"}]
+    assert score_checks(reqs, java, "java")[0] == 53  # 35 of 35 + 20 + 10
+
+
+def test_keyword_coverage_counts_only_what_can_be_proven(template, profile):
+    facts = facts_text(profile, template)
+    c = evaluate(job(), template, facts, FakeLLM({"matched_keywords": ["Selenium", "Kafka"], "missing_keywords": [
+        {"keyword": "API", "evidence": "REST Assured"}, {"keyword": "Go", "evidence": ""}]}), REQS)
+    assert c.matched == ["Selenium"] and c.keyword_coverage == 50

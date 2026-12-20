@@ -42,7 +42,7 @@ class Settings:
     max_age_hours: int
     max_screen_per_run: int  # AI screening calls per run (cost cap)
     target_compatibility: int  # rewriting stops once a resume honestly scores this
-    min_original: int  # an original resume below this can't honestly be reworded up to the target
+    min_match: int  # skip a job when everything she has confirmed covers less of it than this
     max_years: int  # most experience a job may ask for
     max_resume_pages: int
     regions: tuple[str, ...]
@@ -61,8 +61,8 @@ def load_settings() -> Settings:
         min_score=_int("MIN_SCORE", 75),
         max_age_hours=_int("MAX_AGE_HOURS", 60 * 24),
         max_screen_per_run=_int("MAX_SCREEN_PER_RUN", 15),
-        target_compatibility=_int("TARGET_COMPATIBILITY", 80),
-        min_original=_int("MIN_ORIGINAL", 60),
+        target_compatibility=_int("TARGET_COMPATIBILITY", 90),
+        min_match=_int("MIN_MATCH", 50),
         max_years=_int("MAX_YEARS", 2),
         max_resume_pages=_int("MAX_RESUME_PAGES", 1),
         regions=tuple(r.strip() for r in os.environ.get("REGIONS", "india,remote_global").split(",") if r.strip()),

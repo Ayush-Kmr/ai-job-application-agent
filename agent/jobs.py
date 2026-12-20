@@ -32,7 +32,8 @@ _HOST_TO_ATS = (
 
 
 _TECH_TITLE = re.compile(r"software|developer|programmer|\bsde\b|sdet|\bqa\b|test|quality|automation|back-?end|python|\bjava\b|"
-                         r"abap|platform|support engineer|application support|data (?:analyst|engineer)", re.I)
+                         r"abap|\bsap\b|platform|support engineer|application support|data (?:analyst|engineer)|full-?\s?stack|\bai\b.*engineer|"
+                         r"(?:solutions?|implementation|integration) engineer", re.I)
 _NOT_JUNIOR = re.compile(r"senior|\bsr\b|lead|staff|principal|manager|architect|head|director|\biii\b|\biv\b|\bintern(?:ship)?\b|"
                          r"expert|sales|account", re.I)
 
