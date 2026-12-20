@@ -2,8 +2,8 @@ name: find jobs
 
 on:
   schedule:
-    # 07:00, 15:00 and 23:00 IST: one hour after JobRadar India publishes its fresh snapshot
-    - cron: "30 1,9,17 * * *"
+    # 09:30 IST, once a day: after JobRadar India's morning snapshot
+    - cron: "0 4 * * *"
   workflow_dispatch:
     inputs:
       limit:

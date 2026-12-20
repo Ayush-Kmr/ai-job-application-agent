@@ -1,6 +1,6 @@
 """Job discovery: pick relevant, not-yet-handled jobs from the JobRadar India snapshot.
 
-JobRadar (a separate repo) already pulls ~1,400 public company job boards three times a day and scores every job
+JobRadar (a separate repo) already pulls ~1,400 public company job boards once a day and scores every job
 for the candidate (role, skills, experience and location fit, hard rules for senior / 4+ years / non-tech roles).
 That fit score misses many jobs whose description matches well, so junior technical titles are taken too; run.py then
 ranks them by their real description.

@@ -5,8 +5,9 @@ from pathlib import Path
 import pytest
 from pypdf import PdfReader
 
+from agent.evaluate import Compatibility, Requirement
 from agent.jobs import Job
-from agent.tailor import (CompileError, compile_tex, experience_points, for_tectonic, invented_tech, label_pdf,
+from agent.tailor import (CompileError, _feedback, compile_tex, experience_points, for_tectonic, invented_tech, label_pdf,
                           outreach, tailor,
                           validate)
 
@@ -188,11 +189,25 @@ def test_no_description_uses_base_resume_without_ai(template, profile, tmp_path)
 
 
 def test_outreach_signs_and_drops_unverified_skills(template, profile):
-    ok = outreach(job(), profile, template, FakeLLM({"subject": "SDET", "body": "I automate APIs in Java.",
-                                                     "linkedin": "I run Kubernetes.", "cover_letter": "I use Java."}))
-    assert ok["subject"] == "SDET" and "Jane Doe" in ok["body"] and "Job link: https://x" in ok["body"]
-    assert ok["body"].endswith(profile["linkedin"]) and ok["linkedin"] == "" and ok["cover_letter"] == "I use Java."
-    assert outreach(job(), profile, template, FakeLLM({"subject": "SDET", "body": "I run Kubernetes."}))["body"] == ""
+    ok = outreach(job(), profile, template, FakeLLM(*[{"subject": "SDET", "body": "I automate APIs in Java.",
+                                                       "linkedin": "I run Kubernetes.", "cover_letter": "I use Java."}] * 2))
+    assert ok["subject"] == "SDET" and "Jane Doe" in ok["body"] and ok["body"].endswith("The role: https://x")
+    assert profile["linkedin"] in ok["body"] and ok["linkedin"] == "" and ok["cover_letter"] == "I use Java."
+    assert outreach(job(), profile, template, FakeLLM(*[{"subject": "SDET", "body": "I run Kubernetes."}] * 2))["body"] == ""
+
+
+def test_stock_phrases_get_one_rewrite(template, profile):
+    llm = FakeLLM({"subject": "SDET", "body": "I am writing to apply."}, {"subject": "SDET: 120 tests", "body": "Hi Acme team, a suite kept failing."})
+    got = outreach(job(), {**profile, "notice_period": "30 days"}, template, llm)
+    assert "kept failing" in got["body"] and "I am writing" in llm.calls[1][1] and "30 days" in llm.calls[0][1]
+    ok = FakeLLM({"subject": "SDET: 120 tests", "body": "Hi Acme team, a suite kept failing."})
+    assert outreach(job(), profile, template, ok)["subject"] == "SDET: 120 tests" and len(ok.calls) == 1
+
+
+def test_lost_matches_are_named_in_the_feedback():
+    java, sql = Requirement("Java", True), Requirement("SQL", True)
+    said = _feedback(Compatibility(50, [(java, "none"), (sql, "full")]), False, 0, Compatibility(50, [(java, "full"), (sql, "none")]))
+    assert "showed these better, bring that back: Java" in said
 
 
 def test_official_title_must_stay(template, profile):
