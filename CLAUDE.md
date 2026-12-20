@@ -4,7 +4,7 @@ Read this first in every session; update **Status** and **Session log** before f
 This repo is PUBLIC: never write names, emails, phone numbers, CTC, resume text, sheet links or keys here.
 
 ## What it is
-GitHub Actions (`.github/workflows/apply.yml`, 07:00 / 15:00 / 23:00 IST) runs `python -m agent.run`:
+GitHub Actions (`.github/workflows/apply.yml`, once a day, 09:30 IST) runs `python -m agent.run`:
 JobRadar snapshot -> select -> fetch job description -> OpenAI screen -> score + customize LaTeX resume -> one row per
 job in the Google Sheet. The owner applies by hand from the sheet. Setup steps are in `README.md`.
 
@@ -70,3 +70,6 @@ sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (
 - 2026-12-20 (afternoon): redid the sheet (13 resumes, best 82%). Added: a timed-out Codex call is stopped completely, and
   an unverified skill named in the template ("cut manual testing effort") can't be turned into a claim. Long runs by hand
   need `caffeinate -i`: the Mac went to sleep and froze one.
+- 2026-12-20 (14:30): owner asked for recruiter emails that sound human: new message writer with a stock-phrase check, and
+  retries are told which matches the original showed better. Owner also asked for one scheduled run a day, in the morning:
+  the GitHub schedule here is now 09:30 IST like the Mac's, and JobRadar publishes once a night before it.

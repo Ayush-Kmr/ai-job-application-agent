@@ -7,7 +7,7 @@ agent never opens an application form, creates an account or submits anything. I
 |---|---|---|
 | AI | your ChatGPT plan, through the Codex CLI (no API key) | OpenAI API key, pay per use |
 | Sheet | `To_Apply.csv` in a folder you choose | Google Sheet + Drive (one-time setup) |
-| When | daily, while the computer is on | three times a day, computer can be off |
+| When | daily, while the computer is on | once a day, computer can be off |
 
 OpenAI says not to use the ChatGPT sign-in for public repositories' CI, so it is never stored in GitHub.
 
@@ -117,7 +117,7 @@ The first run creates the folder **AI Job Applications** (with `Resumes/`) and t
 **Actions → find jobs → Run workflow** with `limit = 3`, then check the sheet and the PDFs.
 
 ## Schedule
-`apply.yml` runs at 07:00, 15:00 and 23:00 IST (an hour after JobRadar publishes). Each scheduled run also re-enables
+`apply.yml` runs once a day at 09:30 IST (after JobRadar's morning snapshot; GitHub can start it late). Each scheduled run also re-enables
 its own schedule (GitHub disables schedules of public repos after 60 days without activity).
 
 ## Local development
