@@ -7,7 +7,7 @@ from pypdf import PdfReader
 
 from agent.evaluate import Compatibility, Requirement
 from agent.jobs import Job
-from agent.tailor import (CompileError, _feedback, compile_tex, experience_points, for_tectonic, invented_tech, label_pdf,
+from agent.tailor import (CompileError, _feedback, job_name, own_path, style_issues, compile_tex, experience_points, for_tectonic, invented_tech, label_pdf,
                           outreach, tailor,
                           validate)
 
@@ -57,7 +57,8 @@ def scored(percent: int, missing=(), claims=()) -> dict:
 
 def with_points(template: str, n: int) -> str:
     first = "  \\item Automated 120 regression tests for REST APIs with REST Assured and Postman.\n"
-    return template.replace(first, first + "  \\item Ran the Selenium suite in Jenkins.\n" * (n - 3))
+    verbs = ("Ran", "Ran", "Kept", "Kept", "Fixed", "Fixed", "Moved", "Moved")
+    return template.replace(first, first + "".join(f"  \\item {v} the Selenium suite in Jenkins.\n" for v in verbs[:n - 3]))
 
 
 def one_page(tex, out):
@@ -197,11 +198,47 @@ def test_outreach_signs_and_drops_unverified_skills(template, profile):
 
 
 def test_stock_phrases_get_one_rewrite(template, profile):
-    llm = FakeLLM({"subject": "SDET", "body": "I am writing to apply."}, {"subject": "SDET: 120 tests", "body": "Hi Acme team, a suite kept failing."})
+    llm = FakeLLM({"subject": "SDET", "body": "I am writing to apply."}, {"subject": "SDET: 120 tests", "body": "Hi Acme team, a suite kept failing. Can we talk?"})
     got = outreach(job(), {**profile, "notice_period": "30 days"}, template, llm)
     assert "kept failing" in got["body"] and "I am writing" in llm.calls[1][1] and "30 days" in llm.calls[0][1]
-    ok = FakeLLM({"subject": "SDET: 120 tests", "body": "Hi Acme team, a suite kept failing."})
+    ok = FakeLLM({"subject": "SDET: 120 tests", "body": "Hi Acme team, a suite kept failing. Can we talk?"})
     assert outreach(job(), profile, template, ok)["subject"] == "SDET: 120 tests" and len(ok.calls) == 1
+
+
+def test_messages_name_the_job_and_use_only_known_numbers(template, profile):
+    bad = {"subject": "Developer: 120 tests", "body": "Hi Acme team, I cut failures by 77%. Can we talk for 10 minutes?", "linkedin": "Hi, the SDET role?"}
+    llm = FakeLLM(bad, bad)
+    got = outreach(job(title="SDET - Payments (Remote)"), profile, template, llm)
+    assert got["subject"] == "" and got["body"] == ""  # 77 is nowhere in her facts
+    assert "77" in llm.calls[1][1] and "SDET - Payments" in llm.calls[1][1]
+    good = {**bad, "body": "Hi Acme team, I automated 120 tests. Can we talk for 10 minutes?"}
+    got = outreach(job(title="SDET - Payments (Remote)"), profile, template, FakeLLM(good, good))
+    assert got["subject"] == "SDET - Payments: 120 tests" and "120 tests" in got["body"]
+
+
+def test_job_names():
+    for title, name in {"QA Engineer | Offshore": "QA Engineer", "QA - ATP": "QA - ATP", "SDET": "SDET",
+                        "Software Engineer, New Grad": "Software Engineer, New Grad", "SDE1 - Quality": "SDE1 - Quality",
+                        "SDE - Customer Engineering | Automation (Selenium)": "SDE - Customer Engineering",
+                        "Graduate Software Engineer, Open Source and Linux": "Graduate Software Engineer"}.items():
+        assert job_name(title) == name
+
+
+def test_another_job_never_overwrites_a_resume(tmp_path):
+    pdf = tmp_path / "r.pdf"
+    assert own_path(pdf, job(id="a")) == pdf
+    pdf.with_suffix(".json").write_text('{"job_id": "a"}')
+    assert own_path(pdf, job(id="a")) == pdf and own_path(pdf, job(id="b-1")).name == "r_b1.pdf"
+
+
+def test_weak_wording_gets_exactly_one_more_round(template, profile, tmp_path):
+    weak = with_points(template, 7).replace("Kept the", "Worked on the")
+    assert any("starts weakly" in i for i in style_issues(weak)) and not style_issues(with_points(template, 7))
+    llm = FakeLLM(REQS, scored(60), {"latex": weak}, scored(95), {"latex": with_points(template, 7)}, scored(95))
+    res = tailor(job(), profile, template, llm, tmp_path, compiler=one_page)
+    assert "Worked on" not in res.tex and "Wording to fix" in llm.calls[4][1]
+    llm = FakeLLM(REQS, scored(60), *[{"latex": weak}, scored(95)] * 2)
+    assert tailor(job(), profile, template, llm, tmp_path, compiler=one_page).after.percent == 95 and not llm.responses
 
 
 def test_lost_matches_are_named_in_the_feedback():

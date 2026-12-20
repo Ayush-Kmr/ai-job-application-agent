@@ -18,8 +18,9 @@ Decision rules:
   internship/contract/unpaid, application fee, only in excluded_locations or outside India and not remote-friendly for
   India, the role's core technology is one the candidate does not have, or score < 55.
   Not a reason to reject: a missing preferred or secondary skill, a minimum of up to 2 years when the candidate has
-  over one, or a place in India outside preferred_locations (that only lowers the location score).
-- "MANUAL_REVIEW": score 55-74, or a mandatory requirement cannot be judged from the text.
+  over one, soft skills (communication, teamwork, ownership) that a resume can't prove, or a place in India outside preferred_locations (that only lowers the location score).
+- "MANUAL_REVIEW": score 55-74, or a mandatory technical, experience or eligibility requirement cannot be judged from
+  the text. Soft skills never decide this.
 - "APPLY": score >= 75 and no hard requirement fails.
 
 Return JSON: {"decision": "APPLY|MANUAL_REVIEW|REJECT", "score": 0-100, "missing_must_haves": [str],

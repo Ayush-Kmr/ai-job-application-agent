@@ -110,7 +110,7 @@ The first run creates the folder **AI Job Applications** (with `Resumes/`) and t
 
 ### 4. Repo variables
 `CANDIDATE_KEY` (the candidate's key in the JobRadar snapshot, already set). Optional: `OPENAI_MODEL` (default
-`gpt-5-mini`), `MIN_SCORE` (75), `MAX_SCREEN_PER_RUN` (15, caps AI cost), `TARGET_COMPATIBILITY` (90), `MIN_MATCH` (50), `MAX_YEARS` (2), `MAX_AGE_HOURS` (1440),
+`gpt-5-mini`), `MIN_SCORE` (75), `MAX_ESTIMATE_PER_RUN` (200 jobs get a quick estimate, ten per AI call), `MAX_SCREEN_PER_RUN` (25 get the full scoring and a resume, caps AI cost), `PARALLEL_JOBS` (3), `TARGET_COMPATIBILITY` (90), `MIN_MATCH` (50), `MAX_YEARS` (2), `MAX_AGE_HOURS` (1440),
 `MAX_RESUME_PAGES` (1).
 
 ### 5. First run
