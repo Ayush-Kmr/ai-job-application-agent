@@ -83,14 +83,20 @@ def _has_term(term: str, text: str) -> bool:
     return re.search(rf"(?<![\w]){term}(?![\w])", text, re.I) is not None
 
 
-def invented_tech(text: str, template: str, profile: dict) -> list[str]:
-    """Technologies in `text` that the candidate has not confirmed anywhere."""
+def invented_tech(text: str, template: str, profile: dict, keyword: bool = False) -> list[str]:
+    """Technologies and skills in `text` that the candidate has not confirmed anywhere.
+
+    An unverified skill may be named as often as in the template ("cut manual testing effort by 40%" is no claim to have
+    done manual testing), and never when `text` is a keyword that is about to be claimed."""
     t_body = _body(template)
     verified = " | ".join([*(profile.get("verified_skills") or []), *(profile.get("experience_bank") or [])])
     found = [t.replace("\\", "") for t in TECH_TERMS
              if _has_term(t, text) and not _has_term(t, t_body) and not _has_term(t, verified)]
-    found += [s for s in profile.get("unverified_skills") or []
-              if _has_term(re.escape(s), text) and not _has_term(re.escape(s), t_body)]
+
+    def count(skill: str, where: str) -> int:
+        return len(re.findall(rf"(?<!\w){re.escape(skill)}(?!\w)", re.sub(r"\s+", " ", where), re.I))
+
+    found += [s for s in profile.get("unverified_skills") or [] if count(s, text) > (0 if keyword else count(s, t_body))]
     return sorted(set(found))
 
 
@@ -112,7 +118,7 @@ def score_original(job: Job, profile: dict, template: str, llm: LLM) -> tuple[li
     if not requirements:
         return [], None
     return requirements, evaluate(job, template, facts_text(profile, template), llm, requirements,
-                                  may_claim=lambda k: not invented_tech(k, template, profile))
+                                  may_claim=lambda k: not invented_tech(k, template, profile, True))
 
 
 def best_possible(job: Job, profile: dict, template: str, llm: LLM, requirements: list[Requirement]) -> int:
@@ -341,11 +347,11 @@ def tailor(job: Job, profile: dict, template: str, llm: LLM, out_dir: Path, comp
         return finish(base_resume(), True, "base resume, not scored: the posting doesn't say what it needs")
 
     def score(tex: str) -> Compatibility:
-        return evaluate(job, tex, facts, llm, requirements, may_claim=lambda k: not invented_tech(k, template, profile))
+        return evaluate(job, tex, facts, llm, requirements, may_claim=lambda k: not invented_tech(k, template, profile, True))
 
     def unproven(keywords: list[str]) -> list[str]:
         """The evaluator sometimes misses the proof: a keyword that stands in her facts is never banned."""
-        return [k for k in keywords if invented_tech(k, template, profile) or not _has_term(re.escape(k), facts)]
+        return [k for k in keywords if invented_tech(k, template, profile, keyword=True) or not _has_term(re.escape(k), facts)]
 
     add, banned = list(before.addable), unproven(before.not_claimed)
     wanted = "\n".join(f"- {r.text} ({'mandatory' if r.required else 'optional'}; original: {m})" for r, m in before.checks)

@@ -6,7 +6,7 @@ import pytest
 from pypdf import PdfReader
 
 from agent.jobs import Job
-from agent.tailor import (CompileError, compile_tex, experience_points, for_tectonic, label_pdf,
+from agent.tailor import (CompileError, compile_tex, experience_points, for_tectonic, invented_tech, label_pdf,
                           outreach, tailor,
                           validate)
 
@@ -225,3 +225,11 @@ def test_pdf_text_reads_like_an_ats_needs_it(template, profile, tmp_path):
     reader = PdfReader(str(tmp_path / "r.pdf"))
     text = reader.pages[0].extract_text()
     assert profile["email"] in text and "efficient" in text and reader.metadata.title == "Jane Doe - SDET"
+
+
+def test_naming_an_unverified_skill_is_not_claiming_it(template, profile):
+    profile["unverified_skills"] = ["Manual testing"]
+    base = template.replace("Wrote SQL checks", "Cut manual\ntesting effort with SQL checks")
+    assert validate(base, base.replace("Cut manual\ntesting", "Reduced manual testing"), profile) == []
+    assert any("not verified" in p for p in validate(base, base.replace("Postman.", "Postman and manual testing."), profile))
+    assert invented_tech("manual testing", base, profile, keyword=True) == ["Manual testing"]

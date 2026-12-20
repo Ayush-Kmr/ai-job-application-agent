@@ -67,3 +67,6 @@ sheet is then `To_Apply.csv` in `OUT_DIR`. Settings are in `private/local.env` (
 - 2026-12-20 (day): owner asked for 85-90%. Fixed: retries now see the previous version, the gate counts all confirmed
   facts, provable keywords are never banned, the scorer knows today's date, SAP titles are searched. Built in the owner's
   spec (weights, role guide, decisions, LinkedIn message, cover letter, JSON, PDF title). Unlearned skills stay out.
+- 2026-12-20 (afternoon): redid the sheet (13 resumes, best 82%). Added: a timed-out Codex call is stopped completely, and
+  an unverified skill named in the template ("cut manual testing effort") can't be turned into a claim. Long runs by hand
+  need `caffeinate -i`: the Mac went to sleep and froze one.
