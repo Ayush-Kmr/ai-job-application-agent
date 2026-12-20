@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
@@ -28,6 +29,22 @@ class LLMUnavailable(RuntimeError):
 # Job descriptions are untrusted text, so Codex gets no tools: it can only answer.
 _CODEX_OFF = ("shell_tool", "unified_exec", "apps", "plugins", "hooks", "multi_agent", "browser_use", "computer_use",
               "in_app_browser", "image_generation", "view_image")
+
+
+def _run(cmd: list[str], prompt: str, cwd: str, limit: float) -> tuple[int, str]:
+    """Exit code and error text. On timeout the whole process group is stopped: Codex starts a child of its own, and
+    stopping only the parent leaves that child holding the output open, so the wait would never end."""
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd,
+                          start_new_session=True) as proc:
+        try:
+            out, err = proc.communicate(prompt, timeout=limit)
+        except BaseException:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            raise
+        return proc.returncode, err or out
 
 
 class CodexLLM:
@@ -49,11 +66,11 @@ class CodexLLM:
             if self.model:
                 cmd += ["--model", self.model]
             try:
-                proc = subprocess.run([*cmd, "-"], input=prompt, capture_output=True, text=True, timeout=900, cwd=tmp)
+                code, said = _run([*cmd, "-"], prompt, tmp, 900)
             except subprocess.TimeoutExpired as exc:
                 raise LLMUnavailable("Codex did not answer within 15 minutes") from exc
-            if proc.returncode != 0 or not answer.exists():
-                raise LLMUnavailable((proc.stderr or proc.stdout).strip()[-400:])
+            if code != 0 or not answer.exists():
+                raise LLMUnavailable(said.strip()[-400:])
             return answer.read_text(encoding="utf-8")
 
     def json(self, system: str, user: str) -> dict:
