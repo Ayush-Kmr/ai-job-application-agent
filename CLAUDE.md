@@ -56,9 +56,10 @@ The GitHub copy (`.github/workflows/apply.yml`, 09:30 IST) needs `OPENAI_API_KEY
 - [x] Merged: PR #6 (owner's spec, scoring), #7 (human messages, once-a-day schedule), #8 (estimates, three at once,
   wording checks, exact titles). 95 tests pass.
 - [x] Sheet: 29 jobs to apply, best 87% (a QA job); 3 marked Strongly Apply. No job reached 90%: the gaps are skills she
-  hasn't done yet (test case writing, manual testing, cloud, lab or domain systems). Backups beside `OUT_DIR`, dated.
-- [ ] Owner to confirm with the candidate: has she written or run test cases, or tested by hand, at her current job? Is
-  "checked data with SQL" and "functional testing" there true? Several resumes and emails say the last two.
+  hasn't done yet (test case writing, cloud, lab or domain systems). Backups beside `OUT_DIR`, dated.
+- [x] 2026-12-21: owner confirmed manual testing and checking data with SQL at her current job; both moved to verified
+  in the private profile (backup beside it). Writing test cases and test plans are still unconfirmed: keep them out.
+  The fact change resets the estimate cache, so the next run re-estimates everything once.
 - [ ] Check after 2026-12-21 09:30: the first scheduled run with the new code (log above): how many jobs, any errors.
 - [ ] Some Himalayas descriptions can't be read: those jobs get the base resume and no score.
 - [ ] `experience_bank` holds only what the candidate has really done; most of the 16 facts confirmed on 2026-12-20 were
@@ -97,3 +98,5 @@ The GitHub copy (`.github/workflows/apply.yml`, 09:30 IST) needs `OPENAI_API_KEY
   postings with the same company and title overwrote each other's resume; soft skills no longer force a manual review.
 - 2026-12-21 (01:00-01:50): live runs on real jobs: 12 jobs in 19 minutes (was over 5 minutes a job), 11 added; every
   new resume one page, readable, honest; messages checked one by one. Owner approved: PR #8 merged.
+- 2026-12-21 (12:40): owner confirmed manual testing and SQL data checks; private profile updated. The 09:30 run was still
+  going after 3 hours (6 jobs added by then).
