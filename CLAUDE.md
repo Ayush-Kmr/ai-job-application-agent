@@ -55,12 +55,12 @@ The GitHub copy (`.github/workflows/apply.yml`, 09:30 IST) needs `OPENAI_API_KEY
   `com.ayushkumar.job-agent-helper`, log `~/Library/Logs/job-agent-helper.log`)
 - [x] Merged: PR #6 (owner's spec, scoring), #7 (human messages, once-a-day schedule), #8 (estimates, three at once,
   wording checks, exact titles). 95 tests pass.
-- [x] Sheet: 29 jobs to apply, best 87% (a QA job); 3 marked Strongly Apply. No job reached 90%: the gaps are skills she
+- [x] Sheet (2026-12-21 evening): 45 jobs to apply, best 87% (a QA job); 3 marked Strongly Apply, 5 Apply. No job reached 90%: the gaps are skills she
   hasn't done yet (test case writing, cloud, lab or domain systems). Backups beside `OUT_DIR`, dated.
 - [x] 2026-12-21: owner confirmed manual testing and checking data with SQL at her current job; both moved to verified
   in the private profile (backup beside it). Writing test cases and test plans are still unconfirmed: keep them out.
   The fact change resets the estimate cache, so the next run re-estimates everything once.
-- [ ] Check after 2026-12-21 09:30: the first scheduled run with the new code (log above): how many jobs, any errors.
+- [x] 2026-12-21 09:30 run: 15 jobs added in 3 h 10 min (ChatGPT is slow with three at once); no errors.
 - [ ] Some Himalayas descriptions can't be read: those jobs get the base resume and no score.
 - [ ] `experience_bank` holds only what the candidate has really done; most of the 16 facts confirmed on 2026-12-20 were
   later said to be still to learn and were removed. Add each one only once it is done; own builds start with "Project".
@@ -100,3 +100,4 @@ The GitHub copy (`.github/workflows/apply.yml`, 09:30 IST) needs `OPENAI_API_KEY
   new resume one page, readable, honest; messages checked one by one. Owner approved: PR #8 merged.
 - 2026-12-21 (12:40): owner confirmed manual testing and SQL data checks; private profile updated. The 09:30 run was still
   going after 3 hours (6 jobs added by then).
+- 2026-12-21 (16:30-17:30): testing jobs redone with the new facts (6 of 14 improved and swapped in, e.g. Eurofins 80->81, Photon 73->76; the rest kept their old, higher version). Full audit of all 45 rows: fixed a cover letter naming the other Eurofins job, 4 subjects and 2 LinkedIn notes missing the exact title, 14 stock phrases in cover letters, 7 resumes opening with weak verbs. All rows now pass; 3 rows with no readable job description still lack a note and letter.
