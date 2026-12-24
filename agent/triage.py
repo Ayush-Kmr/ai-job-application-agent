@@ -1,6 +1,6 @@
-"""A cheap first estimate, many jobs per AI call, so the full resume work goes to the jobs she matches best.
+"""A cheap first estimate, many jobs per AI call, so the full scoring goes to the jobs she matches best.
 
-Scoring one job properly takes two calls before any writing starts. Here one call looks at BATCH jobs and guesses how much
+Scoring one job properly takes two calls. Here one call looks at BATCH jobs and guesses how much
 of each her confirmed facts cover. The guess only decides the order and which jobs are left out; it is never shown as a
 score. Answers are kept in the output folder, so each job is estimated once, until her profile or resume changes.
 """

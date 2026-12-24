@@ -1,7 +1,6 @@
 from agent.evaluate import Requirement, evaluate, facts_text, score_checks, _squash
 
-from .conftest import FakeLLM
-from .test_tailor import job
+from .conftest import FakeLLM, job
 
 
 REQS = [Requirement("Java", True), Requirement("SQL", False), Requirement("Go", False)]

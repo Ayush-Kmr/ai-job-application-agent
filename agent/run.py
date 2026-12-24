@@ -1,9 +1,9 @@
-"""One scheduled run: discover -> read and rank -> score the original -> screen -> tailor -> one row per job.
+"""One scheduled run: discover -> read and rank -> score the resume -> screen -> draft messages -> one row per job.
 
     uv run python -m agent.run              # uses env settings
     uv run python -m agent.run --limit 2    # handle at most 2 jobs, handy for a first test
 
-The agent never applies: the owner opens each job link and submits the customized resume by hand.
+The agent never applies: the owner opens each job link and applies by hand.
 Logs print counts only when CI=true: run logs of a public repository can be read by anyone.
 """
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import json
+import re
 import sys
 import threading
 from collections import Counter
@@ -24,11 +25,12 @@ import httpx
 from .config import (SetupIncomplete, Settings, load_profile, load_resume_template, load_settings,
                      require_candidate_key)
 from .details import fetch_details
-from .evaluate import facts_text
+from .evaluate import Compatibility, best_possible, facts_text, report, score_original
 from .jobs import Job, fetch_snapshot, normalize_url, select_jobs
 from .llm import LLMUnavailable, make_llm
+from .messages import outreach
 from .screen import Screening, screen
-from .tailor import TailorResult, best_possible, outreach, score_original, tailor, tool_overlap
+from .skills import tool_overlap
 from .tracker import Tracker, make_tracker, now_ist
 from .triage import Estimates
 
@@ -43,17 +45,11 @@ def _row(job: Job, **extra) -> dict:
     }
 
 
-def _resume_columns(t: TailorResult, tracker: Tracker) -> dict:
-    cols = {"Resume_PDF": tracker.upload(t.pdf_path), "Resume_LaTeX": tracker.upload(t.pdf_path.with_suffix(".tex"))}
-    if t.before and t.after:
-        cols |= {
-            "Recommendation": t.after.recommendation, "Shortlisting": t.after.shortlisting,
-            "Compat_Before": t.before.percent, "Compat_After": t.after.percent,
-            "Improvement": t.after.percent - t.before.percent, "Keyword_Alignment": t.after.keyword_alignment,
-            "Strengths": "; ".join(t.after.strengths), "Risks": "; ".join(t.after.gaps),
-            "Keywords_Not_Claimed": ", ".join(t.after.not_claimed), "Report": tracker.upload(t.report_path),
-        }
-    return cols
+def _match_columns(c: Compatibility | None) -> dict:
+    if not c:
+        return {}
+    return {"Shortlisting": c.shortlisting, "Compat_Before": c.percent, "Keyword_Alignment": c.keyword_alignment,
+            "Strengths": "; ".join(c.strengths), "Risks": "; ".join(c.gaps), "Keywords_Not_Claimed": ", ".join(c.not_claimed)}
 
 
 def _closest_first(jobs: list[Job], facts: str, min_score: int, client: httpx.Client) -> list[Job]:
@@ -72,55 +68,47 @@ def _closest_first(jobs: list[Job], facts: str, min_score: int, client: httpx.Cl
     return [j for _, j in ranked] + [j for j in jobs if not j.jd and j.score >= min_score]
 
 
-def decide(s: Screening, t: TailorResult) -> str:
+def decide(s: Screening, c: Compatibility | None) -> str:
     """STRONGLY_APPLY, APPLY or MANUAL_REVIEW; a job that gets this far is not a SKIP."""
-    if s.decision != "APPLY" or not t.after or t.after.percent < 65:
+    if s.decision != "APPLY" or not c or c.percent < 65:
         return "MANUAL_REVIEW"
-    return "STRONGLY_APPLY" if t.after.recommendation == "Strongly Apply" else "APPLY"
+    return "STRONGLY_APPLY" if c.recommendation == "Strongly Apply" else "APPLY"
 
 
-def job_record(job: Job, profile: dict, s: Screening, t: TailorResult, mail: dict, decision: str) -> dict:
-    """Everything about one processed job, for other tools. Saved next to the resume, never published."""
-    b, a = t.before, t.after
-    said = {k: f"{score}%: {text}" for k, (score, text) in (a.categories if a else {}).items()}
+def job_record(job: Job, profile: dict, s: Screening, c: Compatibility | None, mail: dict, decision: str) -> dict:
+    """Everything about one processed job, for other tools. Saved next to the report, never published."""
+    said = {k: f"{score}%: {text}" for k, (score, text) in (c.categories if c else {}).items()}
     return {
         "candidate_name": f"{profile.get('first_name', '')} {profile.get('last_name', '')}".strip(),
         "company_name": job.company, "job_title": job.title, "job_id": job.id, "job_url": job.apply_url,
         "job_location": job.location, "role_category": s.role_category, "required_experience": s.required_experience,
-        "sap_required": s.sap_required, "original_compatibility_score": b.percent if b else None,
-        "customized_compatibility_score": a.percent if a else None,
-        "compatibility_improvement": a.percent - b.percent if a and b else None,
-        "verified_keyword_coverage": a.keyword_coverage if a else None, "compatibility_rating": a.rating if a else None,
+        "sap_required": s.sap_required, "compatibility_score": c.percent if c else None,
+        "verified_keyword_coverage": c.keyword_coverage if c else None, "compatibility_rating": c.rating if c else None,
         "skills_assessment": said.get("skills", ""), "qualifications_assessment": said.get("qualifications", ""),
-        "experience_assessment": said.get("experience", ""), "shortlisting_potential": a.shortlisting if a else None,
-        "shortlisting_strengths": a.strengths if a else [],
-        "remaining_gaps": {"mandatory": a.missing(True), "preferred": a.missing(False)} if a else {},
-        "rejection_risks": a.gaps if a else [], "application_decision": decision, "decision_reason": s.reason,
-        "resume_latex": t.tex, "resume_pdf_filename": t.pdf_path.name, "pdf_page_count": t.pages,
+        "experience_assessment": said.get("experience", ""), "shortlisting_potential": c.shortlisting if c else None,
+        "shortlisting_strengths": c.strengths if c else [],
+        "remaining_gaps": {"mandatory": c.missing(True), "preferred": c.missing(False)} if c else {},
+        "rejection_risks": c.gaps if c else [], "application_decision": decision, "decision_reason": s.reason,
         "recruiter_email_subject": mail.get("subject", ""), "recruiter_email_body": mail.get("body", ""),
         "linkedin_message": mail.get("linkedin", ""), "cover_letter": mail.get("cover_letter", ""),
     }
 
 
-def finish_job(job: Job, profile: dict, s: Screening, t: TailorResult, mail: dict, target: int, tracker: Tracker) -> dict:
-    """Write the job's JSON, add the messages to its report, and return its row for the sheet."""
-    decision = decide(s, t)
-    t.pdf_path.with_suffix(".json").write_text(
-        json.dumps(job_record(job, profile, s, t, mail, decision), indent=2, ensure_ascii=False), encoding="utf-8")
-    if t.report_path and t.report_path.exists():
-        with t.report_path.open("a", encoding="utf-8") as fh:
-            fh.write(f"\n## Decision\n{decision}: {s.reason}\n\n## LinkedIn message\n{mail.get('linkedin') or 'none'}\n"
-                     f"\n## Cover letter\n{mail.get('cover_letter') or 'none'}\n")
-    return _row(job, Status=_status(t, target),
-                Notes=t.notes if s.decision == "APPLY" else f"Check first: {s.reason} | {t.notes}",
-                **{**_resume_columns(t, tracker), "Recommendation": decision.replace("_", " ").title()},
+def finish_job(job: Job, profile: dict, s: Screening, c: Compatibility | None, mail: dict, out_dir: Path, tracker: Tracker) -> dict:
+    """Write the job's report and JSON, and return its row for the sheet."""
+    decision = decide(s, c)
+    name = re.sub(r"[^A-Za-z0-9]+", "_", f"{job.company}_{job.title}").strip("_")[:80]
+    path = out_dir / f"{name}_{re.sub(r'[^A-Za-z0-9]', '', job.id)}.md"  # the ID: a company can post one title twice
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.with_suffix(".json").write_text(
+        json.dumps(job_record(job, profile, s, c, mail, decision), indent=2, ensure_ascii=False), encoding="utf-8")
+    head = report(job, c) if c else f"# {job.title} at {job.company}\n\nJob link: {job.apply_url}\n\nNot scored: the description says too little.\n"
+    path.write_text(f"{head}\n## Decision\n{decision}: {s.reason}\n\n## LinkedIn message\n{mail.get('linkedin') or 'none'}\n"
+                    f"\n## Cover letter\n{mail.get('cover_letter') or 'none'}\n", encoding="utf-8")
+    return _row(job, Status="Not scored" if not c else "Check first" if decision == "MANUAL_REVIEW" else "To apply",
+                Notes=s.reason if s.decision == "APPLY" else f"Check first: {s.reason}",
+                **_match_columns(c), Recommendation=decision.replace("_", " ").title(), Report=tracker.upload(path),
                 Recruiter_Email=f"Subject: {mail['subject']}\n\n{mail['body']}" if mail.get("body") else "")
-
-
-def _status(t: TailorResult, target: int) -> str:
-    if not t.after:
-        return "Not scored"
-    return "To apply" if t.after.percent >= target else f"Below {target}%"
 
 
 def run(settings: Settings, limit: int | None = None) -> Counter:
@@ -191,14 +179,10 @@ def run(settings: Settings, limit: int | None = None) -> Counter:
                 if s.decision == "REJECT":
                     record("Rejected", _row(job, Status="rejected by AI screen", Notes=s.reason))
                     return
-                t = tailor(job, profile, template, llm, settings.out_dir / "resumes",
-                           target=settings.target_compatibility, max_pages=settings.max_resume_pages, scored=scored)
                 mail = outreach(job, profile, template, llm) if job.jd else {}
                 with writing:  # also covers uploads: the Google client can't be shared by threads
-                    tracker.record("To_Apply", finish_job(job, profile, s, t, mail, settings.target_compatibility, tracker))
+                    tracker.record("To_Apply", finish_job(job, profile, s, before, mail, settings.out_dir / "reports", tracker))
                 count("added_to_sheet")
-                count("at_target", bool(t.after and t.after.percent >= settings.target_compatibility))
-                count("resume_base" if t.used_fallback else "resume_customized")
             except SetupIncomplete:
                 raise
             except LLMUnavailable as exc:  # nothing is logged for this job, so the next run picks it up
@@ -212,8 +196,7 @@ def run(settings: Settings, limit: int | None = None) -> Counter:
                 if not screened:
                     return  # e.g. OpenAI unreachable: leave it unlogged so the next run retries it
                 try:
-                    record("To_Apply", _row(job, Status="No resume",
-                                             Notes=f"agent error ({type(exc).__name__}): use the base resume"))
+                    record("To_Apply", _row(job, Status="Check first", Notes=f"agent error ({type(exc).__name__}): no messages"))
                 except Exception:
                     pass
 

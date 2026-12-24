@@ -41,12 +41,10 @@ class Settings:
     min_score: int
     max_age_hours: int
     max_estimate_per_run: int  # jobs given a quick estimate per run, ten per AI call
-    max_screen_per_run: int  # jobs fully scored and written per run (cost cap)
+    max_screen_per_run: int  # jobs fully scored per run (cost cap)
     parallel_jobs: int  # jobs worked on at the same time
-    target_compatibility: int  # rewriting stops once a resume honestly scores this
     min_match: int  # skip a job when everything she has confirmed covers less of it than this
     max_years: int  # most experience a job may ask for
-    max_resume_pages: int
     regions: tuple[str, ...]
     llm_provider: str  # "codex" (ChatGPT plan, owner's computer) or "openai" (API key)
     openai_model: str
@@ -65,10 +63,8 @@ def load_settings() -> Settings:
         max_estimate_per_run=_int("MAX_ESTIMATE_PER_RUN", 200),
         max_screen_per_run=_int("MAX_SCREEN_PER_RUN", 25),
         parallel_jobs=max(1, _int("PARALLEL_JOBS", 3)),
-        target_compatibility=_int("TARGET_COMPATIBILITY", 90),
         min_match=_int("MIN_MATCH", 50),
         max_years=_int("MAX_YEARS", 2),
-        max_resume_pages=_int("MAX_RESUME_PAGES", 1),
         regions=tuple(r.strip() for r in os.environ.get("REGIONS", "india,remote_global").split(",") if r.strip()),
         llm_provider=os.environ.get("LLM_PROVIDER") or (
             "openai" if os.environ.get("OPENAI_API_KEY") or _bool("CI", False) else "codex"),

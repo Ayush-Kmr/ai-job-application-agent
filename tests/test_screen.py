@@ -1,7 +1,6 @@
 from agent.screen import screen
 
-from .conftest import FakeLLM
-from .test_tailor import job
+from .conftest import FakeLLM, job
 
 
 def test_apply_below_75_downgraded(profile):
