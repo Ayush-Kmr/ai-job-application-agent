@@ -17,11 +17,6 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - uses: wtfjoke/setup-tectonic@v3
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/Tectonic
-          key: tectonic-${{ runner.os }}-v1
       - run: uv sync --frozen
-      - name: Tests (incl. LaTeX compile and the no-personal-data scan)
+      - name: Tests (incl. the no-personal-data scan)
         run: uv run pytest -q -rs

@@ -2,9 +2,9 @@
 
     uv run --env-file private/local.env python -m agent.serve
 
-JobRadar is a public site, so resumes are never uploaded to it. The page, open in the owner's browser, asks this
+JobRadar is a public site, so the results are never uploaded to it. The page, open in the owner's browser, asks this
 helper instead. It listens on 127.0.0.1 and answers only requests that carry the Origin of an allowed page. Browsers
-set Origin themselves, so another website can neither read the resumes nor start a run; the Host check stops a site
+set Origin themselves, so another website can neither read the results nor start a run; the Host check stops a site
 that points its own domain at 127.0.0.1.
 """
 from __future__ import annotations
@@ -23,6 +23,7 @@ from .tracker import LocalTracker
 
 PORT = 8799
 ORIGINS = frozenset(os.environ.get("ALLOWED_ORIGINS", "https://ayush-kmr.github.io").split(","))
+# pdf and tex: only jobs from before 2026-12-24 have them, the agent no longer writes resumes
 FILES = {"pdf": ("Resume_PDF", "application/pdf"), "tex": ("Resume_LaTeX", "text/plain; charset=utf-8"),
          "report": ("Report", "text/plain; charset=utf-8")}
 

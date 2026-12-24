@@ -5,10 +5,10 @@ This repo is PUBLIC: never write names, emails, phone numbers, CTC, resume text,
 
 ## What it is
 `python -m agent.run`: JobRadar snapshot -> pick junior tech jobs -> read descriptions -> quick estimate, ten jobs per AI
-call (`triage.py`) -> for the best 25, three at a time: list the job's requirements and score the original resume
-(`evaluate.py`) -> AI screen (`screen.py`) -> rewrite the LaTeX resume until it scores 90% or the real facts run out
-(`tailor.py`, `layout.py`) -> recruiter email, LinkedIn note, cover letter -> one row per job, plus a .pdf, .tex, .md
-report and 30-field .json beside each resume. The owner applies by hand.
+call (`triage.py`) -> for the best 25, three at a time: list the job's requirements and score the resume (`evaluate.py`)
+-> AI screen (`screen.py`) -> recruiter email, LinkedIn note, cover letter (`messages.py`) -> one row per job, plus an .md
+report and a .json in `OUT_DIR/reports`. The agent does NOT write resumes (removed 2026-12-24 at the owner's request;
+the old code is in git before that date). The owner applies by hand.
 
 It really runs on the owner's Mac, daily at 09:30, with their ChatGPT plan through the Codex CLI (`LLM_PROVIDER=codex`),
 no API key; the sheet is `To_Apply.csv` / `Rejected.csv` in `OUT_DIR`, settings in `private/local.env` (git-ignored).
@@ -20,24 +20,22 @@ The GitHub copy (`.github/workflows/apply.yml`, 09:30 IST) needs `OPENAI_API_KEY
 - The agent never applies or opens forms (owner's decision, 2026-12-19). Never invent experience or skills.
 - Personal data only in Actions secrets or git-ignored `private/`. Public run logs show counts only.
 
-- Every resume is scored before and after customizing (`agent/evaluate.py`) against one fixed requirement list, aiming
-  for 90%, one completely filled page (`agent/layout.py`), 7-10 points per job. Missing keywords go in only when the profile proves them. Don't loosen this to raise scores.
+- Never bring resume writing back unless the owner asks. `private/resume.tex` is only read: it is the resume jobs are
+  scored against and a source of facts. Sheet columns `Resume_PDF`, `Resume_LaTeX`, `Compat_After` and `Improvement`
+  stay for the 80 older rows, whose files are still in `OUT_DIR/resumes`: don't remove or reorder them.
 - Resumes and results are never published to JobRadar (public site). The helper stays on 127.0.0.1 with its Origin and
   Host checks; don't loosen them.
-- Emphasise SAP only for jobs that ask for SAP.
 - Messages: plain human voice, open with one real story, end with a question, name the exact job title (`job_name`), no
   stock phrases, no number or skill missing from her confirmed facts, never salary. A draft that breaks this gets one
   rewrite; one still claiming something unconfirmed is left empty.
-- One resume per posting: same company and title is handled once per run, and another job never overwrites a file
-  (`own_path`).
+- One row per posting: same company and title is handled once per run.
 - A run first estimates up to 200 new jobs, ten per AI call (`agent/triage.py`, saved in `OUT_DIR/estimates.json`), then fully
   works on the best 25, three at a time. Estimates only order and leave out jobs; they are never shown as scores.
-- The owner's full instructions (2026-12-20) are built in: role guide and writer rules in `tailor.py`, weights in
-  `evaluate.py` (KINDS), decisions and the 30-field job JSON in `run.py`. Never hold a resume back for training.
+- The owner's instructions (2026-12-20) still built in: score weights in `evaluate.py` (KINDS), decisions and job JSON in `run.py`.
 
 ## Commands
 - Run on the Mac with ChatGPT: `uv run --env-file private/local.env python -m agent.run --limit 5`
-- Tests: `uv run pytest -q` (LaTeX tests skip if tectonic is missing)
+- Tests: `uv run pytest -q`
 - Leak check before every push: `uv run pytest -q tests/test_no_personal_data.py`
 - Store profile + resume secrets: `uv run python scripts/pack_secrets.py`
 - Google sign-in: `uv run python scripts/google_auth.py <client_secret.json>`
@@ -47,11 +45,15 @@ The GitHub copy (`.github/workflows/apply.yml`, 09:30 IST) needs `OPENAI_API_KEY
 - Trial run: `gh workflow run apply.yml -R Ayush-Kmr/ai-job-application-agent -f limit=3`
 - Check stored profile + resume: same command with `-f check_only=true`
 
-## Status (2026-12-21)
+## Status (2026-12-24)
+- [x] Resume generation removed (branch `feat/remove-resume-generation`): `tailor.py`, `layout.py`, tectonic and pypdf are
+  gone; `skills.py` and `messages.py` hold what the rest still needs. JobRadar's tab is renamed "Job agent" (its branch
+  `feat/job-agent-tab`). The one-off scripts in `private/audit/` import the removed code and no longer run.
+- [ ] Both pull requests need the owner's OK to merge; the website changes with the next publish after that.
 - [x] Works on the Mac with the ChatGPT plan: launchd agent `com.ayushkumar.job-agent` runs `scripts/run_daily.sh` at
   09:30, log in `~/Library/Logs/job-agent.log`. Stop it: `launchctl bootout gui/$(id -u)/com.ayushkumar.job-agent`.
   The Mac must be awake at 09:30.
-- [x] JobRadar tab "Customized resumes" is live (`agent/serve.py`, port 8799, launchd agent
+- [x] JobRadar tab (called "Customized resumes" until the rename is published) is live (`agent/serve.py`, port 8799, launchd agent
   `com.ayushkumar.job-agent-helper`, log `~/Library/Logs/job-agent-helper.log`)
 - [x] Merged: PR #6 (owner's spec, scoring), #7 (human messages, once-a-day schedule), #8 (estimates, three at once,
   wording checks, exact titles). 95 tests pass.
@@ -61,7 +63,7 @@ The GitHub copy (`.github/workflows/apply.yml`, 09:30 IST) needs `OPENAI_API_KEY
   in the private profile (backup beside it). Writing test cases and test plans are still unconfirmed: keep them out.
   The fact change resets the estimate cache, so the next run re-estimates everything once.
 - [x] 2026-12-21 09:30 run: 15 jobs added in 3 h 10 min (ChatGPT is slow with three at once); no errors.
-- [ ] Some Himalayas descriptions can't be read: those jobs get the base resume and no score.
+- [ ] Some Himalayas descriptions can't be read: those jobs get no score.
 - [ ] `experience_bank` holds only what the candidate has really done; most of the 16 facts confirmed on 2026-12-20 were
   later said to be still to learn and were removed. Add each one only once it is done; own builds start with "Project".
 - [ ] Optional, only for GitHub runs: `OPENAI_API_KEY` and `GOOGLE_OAUTH_JSON`.
@@ -101,3 +103,5 @@ The GitHub copy (`.github/workflows/apply.yml`, 09:30 IST) needs `OPENAI_API_KEY
 - 2026-12-21 (12:40): owner confirmed manual testing and SQL data checks; private profile updated. The 09:30 run was still
   going after 3 hours (6 jobs added by then).
 - 2026-12-21 (16:30-17:30): testing jobs redone with the new facts (6 of 14 improved and swapped in, e.g. Eurofins 80->81, Photon 73->76; the rest kept their old, higher version). Full audit of all 45 rows: fixed a cover letter naming the other Eurofins job, 4 subjects and 2 LinkedIn notes missing the exact title, 14 stock phrases in cover letters, 7 resumes opening with weak verbs. All rows now pass; 3 rows with no readable job description still lack a note and letter.
+- 2026-12-24: owner asked to remove the resume generation logic completely. Done on a branch; job search, scoring, screening and
+  messages stay, existing resumes and sheet rows untouched. Today's 09:30 run (old code) took 6.5 hours, 7 jobs added.

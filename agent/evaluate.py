@@ -1,13 +1,11 @@
-"""Score a resume against a job description, before and after tailoring, with the owner's assessment checklist.
+"""Score the candidate's resume against a job description, with the owner's assessment checklist.
 
-The job's requirements are listed once, from the job description alone. The original and the customized resume are then
-marked against that same list, so before and after are comparable. The evaluator is a separate model call from the
-writer: it is never told the target score or that the resume was tailored, so it has no reason to be generous.
+The job's requirements are listed once, from the job description alone, and the resume is marked against that list.
 Decided in code, not by the model:
   * the percentage: the owner's weights per kind of requirement (KINDS); inside a kind, the share met (mandatory ones
     count double, partial matches half);
   * a match counts only with a quote that really is in the resume;
-  * a missing keyword may be added only with a quote that really is in the candidate's facts;
+  * a missing keyword counts as hers only with a quote that really is in the candidate's facts;
   * a missing mandatory requirement caps the percentage at 89, so rewording can't get around it.
 """
 from __future__ import annotations
@@ -18,6 +16,7 @@ from datetime import date
 
 from .jobs import Job
 from .llm import LLM
+from .skills import invented_tech
 
 REQUIRED_MISSING_CAP = 89  # never 90% or more without every mandatory requirement
 # The owner's weights. Kinds a posting doesn't mention drop out and the rest are scaled up.
@@ -80,7 +79,7 @@ class Compatibility:
     strengths: list[str] = field(default_factory=list)
     gaps: list[str] = field(default_factory=list)
     addable: list[str] = field(default_factory=list)  # missing, but backed by a quote from the candidate's facts
-    not_claimed: list[str] = field(default_factory=list)  # missing and not backed: never put on the resume
+    not_claimed: list[str] = field(default_factory=list)  # missing and not backed
     unsupported_claims: list[str] = field(default_factory=list)
     keyword_alignment: int = 0
     matched: list[str] = field(default_factory=list)  # keywords of the job that really are in the resume
@@ -200,26 +199,38 @@ def evaluate(job: Job, resume_tex: str, facts: str, llm: LLM, requirements: list
                          list(dict.fromkeys(k for k in _strings(out.get("matched_keywords"), 40) if _quoted(k, _squash(resume)))))
 
 
-def report(job: Job, before: Compatibility, after: Compatibility, notes: str) -> str:
-    """The post-customization shortlisting assessment as Markdown, stored next to the resume in Drive."""
+def score_original(job: Job, profile: dict, template: str, llm: LLM) -> tuple[list[Requirement], Compatibility | None]:
+    """The job's requirements and how her resume does on them; None when the posting says too little."""
+    requirements = list_requirements(job, llm) if job.jd else []
+    if not requirements:
+        return [], None
+    return requirements, evaluate(job, template, facts_text(profile, template), llm, requirements,
+                                  may_claim=lambda k: not invented_tech(k, template, profile, True))
+
+
+def best_possible(job: Job, profile: dict, template: str, llm: LLM, requirements: list[Requirement]) -> int:
+    """How much of the job everything she has confirmed covers: her resume may leave some out."""
+    facts = facts_text(profile, template)
+    return evaluate(job, facts, facts, llm, requirements).percent
+
+
+def report(job: Job, c: Compatibility) -> str:
+    """The match assessment as Markdown."""
     def bullets(items: list[str]) -> list[str]:
         return [f"- {i}" for i in items] or ["- none"]
 
     lines = [f"# {job.title} at {job.company}", "", f"Job link: {job.apply_url}", "",
-             f"- Original resume compatibility: {before.percent}% ({before.rating}), {before.met} requirements fully met",
-             f"- Customized resume compatibility: {after.percent}% ({after.rating}), {after.met} requirements fully met",
-             f"- Compatibility improvement: {after.percent - before.percent:+d} points",
-             f"- ATS keyword alignment: {after.keyword_alignment}%",
-             f"- Verified keyword coverage: {after.keyword_coverage}%",
-             f"- Shortlisting potential: {after.shortlisting}",
-             f"- Recommendation: {after.recommendation}", f"- Notes: {notes}", "", "## Assessment"]
-    lines += [f"- {name.title()}: {score}%. {text}" for name, (score, text) in after.categories.items()]
-    was = {r: m for r, m in before.checks}
-    lines += ["", "## Requirement by requirement", "", "| Requirement | Mandatory | Before | After |", "|---|---|---|---|"]
-    lines += [f"| {r.text.replace('|', '/')} | {'yes' if r.required else 'no'} | {was.get(r, 'none')} | {m} |"
-              for r, m in after.checks]
-    lines += ["", "## Key shortlisting strengths", *bullets(after.strengths),
-              "", "## Remaining rejection risks", *bullets(after.gaps), "",
-              "## Keywords not claimed (no proof in the verified profile)", *bullets(after.not_claimed), "",
+             f"- Resume compatibility: {c.percent}% ({c.rating}), {c.met} requirements fully met",
+             f"- ATS keyword alignment: {c.keyword_alignment}%",
+             f"- Verified keyword coverage: {c.keyword_coverage}%",
+             f"- Shortlisting potential: {c.shortlisting}",
+             f"- Recommendation: {c.recommendation}", "", "## Assessment"]
+    lines += [f"- {name.title()}: {score}%. {text}" for name, (score, text) in c.categories.items()]
+    lines += ["", "## Requirement by requirement", "", "| Requirement | Mandatory | Match |", "|---|---|---|"]
+    lines += [f"| {r.text.replace('|', '/')} | {'yes' if r.required else 'no'} | {m} |" for r, m in c.checks]
+    lines += ["", "## Key shortlisting strengths", *bullets(c.strengths),
+              "", "## Rejection risks", *bullets(c.gaps), "",
+              "## Confirmed skills the resume does not mention", *bullets(c.addable), "",
+              "## Asked for, no proof in the verified profile", *bullets(c.not_claimed), "",
               "These are AI estimates, not scores from the company's ATS."]
     return "\n".join(lines) + "\n"

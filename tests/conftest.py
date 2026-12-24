@@ -4,12 +4,22 @@ from pathlib import Path
 
 import pytest
 
+from agent.jobs import Job
+
 FIXTURES = Path(__file__).parent / "fixtures"
 NOW = datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)
 
 
 def iso(hours_ago: float) -> str:
     return (NOW - timedelta(hours=hours_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def job(**kw) -> Job:
+    base = dict(id="1", title="SDET", company="Acme & Co", ats="greenhouse", apply_url="https://x", job_url="https://x",
+                posted_at=datetime(2026, 12, 18, tzinfo=timezone.utc), score=80, tier="high", sap=False,
+                region="india", locations=["Bengaluru"], why=[], gaps=[], source="Greenhouse",
+                jd="Need Java, Selenium and API testing.")
+    return Job(**{**base, **kw})
 
 
 @pytest.fixture

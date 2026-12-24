@@ -5,12 +5,10 @@ import pytest
 
 from agent.llm import LLMUnavailable
 from agent.screen import Screening
-from agent.tailor import TailorResult
 from agent.triage import BATCH, MAX_CHARS, Estimates, focus
 
-from .conftest import FakeLLM
+from .conftest import FakeLLM, job
 from .test_run import do_run
-from .test_tailor import job
 
 
 def marks(*pairs):
@@ -57,8 +55,6 @@ def test_focus_keeps_the_requirements():
 def test_run_starts_with_the_best_estimate_and_leaves_out_weak_ones(monkeypatch, tmp_path, profile, template):
     jobs = [job(id=i, title=f"SDET {i}") for i in ("weak", "ok", "best", "senior")]
     llm = FakeLLM(marks((20, ""), (60, ""), (90, ""), (95, "5+ years")))
-    result = TailorResult(tmp_path / "r.pdf", template, False, "notes")
-    stats, tracker = do_run(monkeypatch, tmp_path, profile, template, jobs, [Screening("APPLY", 90, "", [], [])] * 2,
-                            lambda *a, **k: result, llm=llm)
+    stats, tracker = do_run(monkeypatch, tmp_path, profile, template, jobs, [Screening("APPLY", 90, "", [], [])] * 2, llm=llm)
     assert [r["Job_ID"] for r in tracker._rows("To_Apply")] == ["best", "ok"] and stats["estimated_too_low"] == 2
     assert json.loads((tmp_path / "estimates.json").read_text())["jobs"]["senior"] == [95, "5+ years"]

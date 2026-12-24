@@ -26,18 +26,12 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 120 # up to 3 rewrite + score rounds per job
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - uses: wtfjoke/setup-tectonic@v3
-      - name: Cache TeX bundle
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/Tectonic
-          key: tectonic-${{ runner.os }}-v1
       - run: uv sync --frozen
       - name: Find jobs and fill the sheet
         env:
@@ -51,8 +45,6 @@ jobs:
           OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           MIN_SCORE: ${{ vars.MIN_SCORE }}
           MAX_SCREEN_PER_RUN: ${{ vars.MAX_SCREEN_PER_RUN }}
-          TARGET_COMPATIBILITY: ${{ vars.TARGET_COMPATIBILITY }}
-          MAX_RESUME_PAGES: ${{ vars.MAX_RESUME_PAGES }}
           LIMIT: ${{ inputs.limit }}
           CHECK_ONLY: ${{ inputs.check_only }}
         run: |

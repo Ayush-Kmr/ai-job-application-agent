@@ -16,6 +16,8 @@ from typing import Protocol
 
 IST = timezone(timedelta(hours=5, minutes=30))
 TABS = ("To_Apply", "Rejected")
+# Resume_PDF, Resume_LaTeX, Compat_After and Improvement are filled only in rows from before 2026-12-24, when the agent
+# still wrote resumes. They stay, so those rows keep their files and new rows line up with the existing sheet.
 COLUMNS = ("Company", "Title", "Job_Link", "Resume_PDF", "Status", "Recommendation", "Shortlisting", "Compat_Before",
            "Compat_After", "Improvement", "Keyword_Alignment", "Strengths", "Risks", "Keywords_Not_Claimed", "Location",
            "Posted_At", "Fit_Score", "Notes", "Recruiter_Email", "Resume_LaTeX", "Report", "Added_At", "Job_ID")
@@ -74,7 +76,7 @@ class SheetsTracker:
         self.drive = build("drive", "v3", credentials=creds, cache_discovery=False)
         self.sheets = build("sheets", "v4", credentials=creds, cache_discovery=False)
         self.folder = self._find_or_create_folder(folder_name, None)
-        self.resumes = self._find_or_create_folder("Resumes", self.folder)
+        self.reports = self._find_or_create_folder("Reports", self.folder)
         self.sheet_id = self._find_or_create_sheet(title)
 
     # --- Drive helpers -------------------------------------------------------------------------------------------
@@ -131,9 +133,8 @@ class SheetsTracker:
     def upload(self, path: Path) -> str:
         from googleapiclient.http import MediaFileUpload
 
-        mime = "application/pdf" if path.suffix == ".pdf" else "text/plain"
-        meta = self.drive.files().create(body={"name": path.name, "parents": [self.resumes]},
-                                         media_body=MediaFileUpload(str(path), mimetype=mime),
+        meta = self.drive.files().create(body={"name": path.name, "parents": [self.reports]},
+                                         media_body=MediaFileUpload(str(path), mimetype="text/plain"),
                                          fields="webViewLink").execute()
         return meta["webViewLink"]
 
